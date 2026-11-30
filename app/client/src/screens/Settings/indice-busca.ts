@@ -54,11 +54,13 @@ const INDICE: Record<string, Entrada[]> = {
     ["Pasta", "nova tarefa onde guardar pasta fixa atual"],
     ["Tags padrão", "nova tarefa etiquetas hierarquia manual"],
     ["Barra lateral aberta na criação", "nova tarefa painel"],
+    ["Abrir tarefa com título selecionado", "nova tarefa cursor foco teclado computador celular"],
   ],
   [`${C}/notas`]: [
     ["Abrir notas em edição", "editar visualização leitura"],
     ["Pasta", "nova nota onde guardar pasta fixa atual"],
     ["Tags padrão", "nova nota etiquetas hierarquia manual"],
+    ["Abrir nota com título selecionado", "nova nota cursor foco teclado computador celular"],
   ],
   [`${C}/editor`]: [
     ["Enter cria", "captura rápida feed nota tarefa"],

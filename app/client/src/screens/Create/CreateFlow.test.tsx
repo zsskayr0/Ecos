@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CreateFlow, MIN_CARACTERES_CRIACAO, temConteudoMinimo } from "./CreateFlow";
@@ -33,6 +33,8 @@ vi.mock("@/screens/Eventos/EventoDialog", () => ({
   EventoDialog: ({ onSalvo }: { onSalvo: () => void }) => <button onClick={onSalvo}>Salvar evento de teste</button>,
 }));
 vi.mock("@/components/editor/CorpoEditor", () => ({ CorpoEditor: () => null }));
+vi.mock("@/components/editor/EquipeSelector", () => ({ EquipeSelector: () => null }));
+vi.mock("@/components/common/Conexoes", () => ({ Conexoes: () => null }));
 vi.mock("@/components/editor/AttachmentsField", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/components/editor/AttachmentsField")>(),
   AttachmentsField: () => null,
@@ -66,33 +68,31 @@ describe("autosave da captura", () => {
     expect(screen.queryByRole("group", { name: "Tipo de captura" })).not.toBeNull();
   });
 
-  it("mantém o X no cabeçalho e coloca pasta e tags abaixo do título da nota", async () => {
+  it("nota nova no celular: voltar e título ficam no cabeçalho, e pasta e tags ficam no menu ⋯", async () => {
     await passar(0);
+    const voltar = screen.getByRole("button", { name: "Voltar" });
+    const cabecalho = voltar.closest("header");
+    expect(cabecalho?.contains(tituloNota())).toBe(true);
     const organizacao = screen.getByLabelText("Pasta e tags");
-    const fechar = screen.getByRole("button", { name: "Fechar" });
-    const cabecalho = screen.getByRole("heading", { name: "Nova nota" });
-    expect(cabecalho.parentElement?.contains(fechar)).toBe(true);
-    expect(cabecalho.parentElement?.contains(organizacao)).toBe(false);
-    expect(tituloNota().compareDocumentPosition(organizacao) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(cabecalho?.contains(organizacao)).toBe(false);
+    expect(screen.getByRole("button", { name: "Opções da nota", hidden: true })).toBeTruthy();
   });
 
-  it("mostra a organização da nova tarefa abaixo do título, antes da prioridade", async () => {
+  it("tarefa nova no celular: voltar e título ficam no cabeçalho, e prioridade, pasta e tags ficam no menu ⋯", async () => {
     cleanup();
     ui.tipo = "tarefa";
     render(<MemoryRouter><CreateFlow /></MemoryRouter>);
     await passar(0);
-    const cabecalho = screen.getByRole("heading", { name: "Nova tarefa" });
-    const titulo = screen.getByLabelText("Título da tarefa");
-    const organizacao = screen.getByRole("group", { name: "Pasta e tags" });
-    const prioridade = screen.getByRole("group", { name: "Prioridade" });
-    expect(cabecalho.parentElement?.contains(screen.getByRole("button", { name: "Fechar" }))).toBe(true);
-    expect(titulo.compareDocumentPosition(organizacao) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(organizacao.compareDocumentPosition(prioridade) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Pasta" })).toBeTruthy();
-    const tag = screen.getByRole("combobox", { name: "Tags" });
-    fireEvent.change(tag, { target: { value: "mobile" } });
-    fireEvent.keyDown(tag, { key: "Enter" });
-    expect(screen.getByRole("button", { name: "Remover tag mobile" })).toBeTruthy();
+    const voltar = screen.getByRole("button", { name: "Voltar" });
+    const cabecalho = voltar.closest("header");
+    expect(cabecalho?.contains(screen.getByLabelText("Título da tarefa"))).toBe(true);
+    expect(cabecalho?.contains(screen.getByRole("group", { name: "Pasta e tags", hidden: true }))).toBe(false);
+    expect(screen.getByRole("button", { name: "Opções da tarefa", hidden: true })).toBeTruthy();
+    // Dentro de "Detalhes da Tarefa" (janela do ⋯), com a prioridade antes da organização.
+    const detalhes = document.querySelector<HTMLElement>("[role=dialog][aria-label=\"Detalhes da Tarefa\"]")!;
+    const prioridade = within(detalhes).getByRole("group", { name: "Prioridade", hidden: true });
+    const organizacao = within(detalhes).getByRole("group", { name: "Pasta e tags", hidden: true });
+    expect(prioridade.compareDocumentPosition(organizacao) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("oferece Evento no botão Criar e abre o editor existente", () => {
@@ -111,7 +111,7 @@ describe("autosave da captura", () => {
   it("um caractere não cria item, nem depois de fechar", async () => {
     digitar("R");
     await passar(2000);
-    fireEvent.click(screen.getByLabelText("Fechar"));
+    fireEvent.click(screen.getByLabelText("Voltar"));
     await passar(100);
     expect(criar).not.toHaveBeenCalled();
     expect(avisar).not.toHaveBeenCalled();
@@ -165,7 +165,7 @@ describe("autosave da captura", () => {
 
   it("fechar com conteúdo grava o que faltava e avisa onde ficou", async () => {
     digitar("Reunião");
-    fireEvent.click(screen.getByLabelText("Fechar")); // antes dos 600 ms
+    fireEvent.click(screen.getByLabelText("Voltar")); // antes dos 600 ms
     await passar(100);
     expect(criar).toHaveBeenCalledTimes(1);
     expect(avisar).toHaveBeenCalledWith("Salvo em Notas");

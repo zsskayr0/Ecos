@@ -94,15 +94,14 @@ export function SubtarefasTela({ titulo, subtarefas, onChange, onFechar, corpo, 
   const comTexto = corpo !== undefined && !!onCorpoChange;
 
   return (
-    <Dialog onFechar={onFechar} rotuloId="subtarefas-tela-titulo" className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 md:items-center md:p-6">
+    <Dialog onFechar={onFechar} rotuloId="subtarefas-tela-titulo" className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-md md:p-6">
       {/* A janela do documento fecha com Esc no onKeyDown dela (React), antes do Esc do Dialog: o Esc daqui não pode subir. */}
       <div onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); onFechar(); } }}
-        className="ecos-painel-entrando flex max-h-[88dvh] w-full flex-col rounded-t-2xl border-t border-border bg-surface-1 pb-[env(safe-area-inset-bottom)] shadow-nav md:h-[min(80dvh,46rem)] md:max-w-xl md:rounded-2xl md:border md:pb-0">
+        className="ecos-painel-entrando flex max-h-[88dvh] w-full max-w-lg flex-col rounded-2xl border border-steel-400/25 bg-surface-1/85 shadow-[0_24px_64px_rgb(0_0_0/0.5)] backdrop-blur-xl backdrop-saturate-150 md:h-[min(80dvh,46rem)] md:max-w-xl">
         <header className="flex flex-col gap-3 px-4 pb-3 pt-4 md:px-5">
           <div className="flex items-center gap-3">
             <div className="min-w-0 flex-1">
               <h2 id="subtarefas-tela-titulo" className="text-base font-semibold text-text-primary">Subtarefas</h2>
-              <p className="truncate text-xs text-text-muted">{titulo || "Sem título"}</p>
             </div>
             <button type="button" onClick={onFechar} aria-label="Fechar" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-text-muted hover:bg-surface-2 hover:text-text-primary"><X size={19} /></button>
           </div>

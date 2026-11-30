@@ -1,3 +1,4 @@
+import { useIsMobile } from "@/lib/use-viewport";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import type { EditorView } from "@codemirror/view";
@@ -176,6 +177,7 @@ export function SumarioLateral({ corpo, view, raiz, aoFechar, aberto }: Props & 
   const { titulos, numerar, numeros, ativo, saltar, base } = useTitulosNota(corpo, view, raiz);
   const montagemFocus = useContext(PainelFocusEsquerdoContext);
   const emFocus = useContext(ModoFocusDocumentoContext);
+  const celular = useIsMobile();
   // Recolhido por seção: as seções (menor nível) aparecem sempre; os itens de dentro só da seção
   // onde você está, ou das que você abrir/fechar na setinha (escolha manual vence a automática).
   const secoes = useMemo(() => { let atual = -1; return titulos.map((t, i) => (t.nivel === base ? (atual = i) : atual)); }, [titulos, base]);
@@ -237,6 +239,15 @@ export function SumarioLateral({ corpo, view, raiz, aoFechar, aberto }: Props & 
     </aside>
   );
   if (emFocus) return createPortal(conteudo, montagemFocus!);
+  // Celular: janela centrada com blur; tocar num item rola até ele e fecha.
+  if (celular) return createPortal(
+    <div role="dialog" aria-modal="true" aria-label="Sumário" onMouseDown={(e) => { if (e.target === e.currentTarget) aoFechar(); }}
+      className="ecos-fade-in fixed inset-0 z-[900] flex items-center justify-center bg-black/40 p-4 backdrop-blur-md">
+      <div onClickCapture={(e) => { const b = (e.target as Element).closest("button"); if (b && !b.hasAttribute("aria-expanded")) window.setTimeout(aoFechar, 0); }}
+        className="max-h-[80vh] w-full max-w-md overflow-y-auto overscroll-contain rounded-2xl border border-steel-400/25 bg-surface-1/85 p-5 shadow-[0_24px_64px_rgb(0_0_0/0.5)] backdrop-blur-xl backdrop-saturate-150">{conteudo}</div>
+    </div>,
+    document.body,
+  );
   return createPortal(
     <div className="fixed bottom-4 left-4 top-12 z-40 w-[min(20rem,calc(100%-2rem))] overflow-y-auto rounded-2xl border border-border bg-base p-5 shadow-nav ecos-fade-in">{conteudo}</div>,
     document.body,

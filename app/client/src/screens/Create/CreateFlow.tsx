@@ -170,6 +170,8 @@ export function CreateFlow({ embedded = false, onTitleChange, pastaContexto, con
   const [anexosPendentes, setAnexosPendentes] = useState<File[]>([]);
   const [notasPendentes, setNotasPendentes] = useState<File[]>([]);
   const [salvando, setSalvando] = useState(false);
+  /** Fechar com um envio em voo: a tela já some, e o encerramento real espera o envio terminar. */
+  const [fechandoOtimista, setFechandoOtimista] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [itemCriado, setItemCriadoEstado] = useState<{ tipo: "nota" | "tarefa"; id: string } | null>(null);
   /** Espelho síncrono de `itemCriado`: um envio que termina depois de a tela fechar ainda precisa saber que o item já existe (senão criaria outro). */
@@ -220,6 +222,7 @@ export function CreateFlow({ embedded = false, onTitleChange, pastaContexto, con
     tipoVisto.current = capturaAberta;
     if (idVisto.current === idCaptura) return;
     idVisto.current = idCaptura;
+    setFechandoOtimista(false);
     if (mesmoTipo) aoDesmontar.current(); // com o tipo trocado junto, o rascunho antigo não casaria com o novo tipo
     padraoAplicado.current = { nota: false, tarefa: false };
     sessaoCaptura.current += 1;
@@ -314,6 +317,7 @@ export function CreateFlow({ embedded = false, onTitleChange, pastaContexto, con
   }, [anexosDeCaptura, capturaAberta, limparAnexosDeCaptura]);
 
   function fecharTudo() {
+    setFechandoOtimista(false);
     padraoAplicado.current = { nota: false, tarefa: false };
     sessaoCaptura.current += 1;
     fecharCaptura();
@@ -450,6 +454,8 @@ export function CreateFlow({ embedded = false, onTitleChange, pastaContexto, con
     // Um autosave em andamento ainda pode estar criando o item: espera ele terminar (o render seguinte já conhece o
     // item criado) para não criar de novo nem acusar uma falha que não houve.
     if (envioEmCurso.current) {
+      // Otimista: a tela some na hora; o fechamento de verdade (e o aviso) acontece quando o envio termina.
+      setFechandoOtimista(true);
       const espera = window.setInterval(() => { if (!envioEmCurso.current) { window.clearInterval(espera); window.setTimeout(() => encerrarRef.current(), 0); } }, 50);
       return;
     }
@@ -498,7 +504,7 @@ export function CreateFlow({ embedded = false, onTitleChange, pastaContexto, con
     return () => window.clearTimeout(timer);
   }, [capturaAberta, draft, itemCriado, salvar, salvando]);
 
-  if (!capturaAberta) return null;
+  if (!capturaAberta || fechandoOtimista) return null;
 
   if (capturaAberta === "evento") {
     return <EventoDialog sobreTudo aberto eventoId={null} categorias={[]} onFechar={fecharTudo} onSalvo={() => { notificar(); fecharTudo(); }} />;

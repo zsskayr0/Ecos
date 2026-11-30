@@ -5,7 +5,7 @@ import { limparEscolhaDeVisualizacao } from "@/components/common/ViewModeToggle"
 import { useIsDesktop } from "@/lib/use-viewport";
 import type { DataNovaTarefa } from "@/lib/preferencias-aplicativo";
 import { Cabecalho, CampoHora, Linha, Secao, Seletor, usePreferencias } from "./campos-config";
-import { LinhasPastaETags } from "./novo-item-config";
+import { LinhasPastaETags, LinhasTituloNovo } from "./novo-item-config";
 
 const PRIORIDADES = [
   { valor: "baixa", rotulo: "Baixa", icone: Flag, cor: TOM.ciano },
@@ -67,6 +67,7 @@ export function TarefasConfigScreen() {
       </Secao>
 
       <Secao titulo="Ao abrir uma tarefa">
+        <LinhasTituloNovo tipo="tarefa" />
         <Linha Icone={Pencil} titulo="Abrir tarefas em edição" descricao="Ao abrir uma tarefa existente, a descrição já fica editável. Desligado, ela abre em visualização e você alterna quando quiser.">
           <Toggle checked={prefs.tarefaAbreEditando} onChange={(tarefaAbreEditando) => alterar({ tarefaAbreEditando })} label="Abrir tarefas em edição" />
         </Linha>

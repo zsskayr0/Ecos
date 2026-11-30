@@ -1,6 +1,12 @@
-import { useContext, useRef, useState } from "react";
+import { useContext, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Cloud } from "lucide-react";
+import { Cloud, Plus } from "lucide-react";
+import { DETAIL_ACTION } from "@/components/layout/DetailHeader";
+import { CampoTituloNota } from "@/components/layout/TituloNota";
+import { OpcoesNota } from "@/components/editor/OpcoesNota";
+import { Conexoes } from "@/components/common/Conexoes";
+import { CabecalhoCapturaContext } from "./cabecalho-captura";
+import { useTituloNovoComFoco } from "@/lib/titulo-novo-foco";
 import { CorpoEditor } from "@/components/editor/CorpoEditor";
 import { AttachmentsField } from "@/components/editor/AttachmentsField";
 import { EquipeSelector } from "@/components/editor/EquipeSelector";
@@ -40,6 +46,11 @@ export function NoteForm({ draft, setDraft, salvando, embedded = false, notaId }
   const raiz = useRef<HTMLDivElement>(null);
   const espaco = draft.espacoNota ?? espacoAtivo;
   const noPainel = modoFocus && !!montagemPainel;
+  const celular = !embedded;
+  const focarTitulo = useTituloNovoComFoco();
+  const cabecalho = useContext(CabecalhoCapturaContext);
+  const anexarRef = useRef<(() => void) | null>(null);
+  const criadaEm = useMemo(() => new Date().toISOString(), []);
   const mudarCorpo = (corpo: string) => setDraft((d) => ({ ...d, corpo }));
   const organizador = (
     <NoteOrganizer
@@ -74,19 +85,36 @@ export function NoteForm({ draft, setDraft, salvando, embedded = false, notaId }
         montagemPainel!,
       )}
 
-      <div className={`flex min-w-0 items-center gap-3 ${modoFocus ? "border-b border-border pb-2" : ""}`}>
+      {celular && cabecalho?.slotTitulo && createPortal(
+        <CampoTituloNota value={draft.texto} onChange={(texto) => setDraft((d) => ({ ...d, texto }))} ativo={cabecalho.tituloAtivo} aoAtivar={cabecalho.setTituloAtivo} autoFocus={focarTitulo} />,
+        cabecalho.slotTitulo,
+      )}
+      {celular && cabecalho?.slotAcoes && createPortal(<>
+        <button type="button" onClick={() => anexarRef.current?.()} aria-label="Anexar arquivo" title="Anexar arquivo (na linha do cursor)" className={`${DETAIL_ACTION} w-9 px-0 text-text-secondary`}><Plus size={18} aria-hidden /></button>
+        <OpcoesNota criadoEm={criadaEm} atualizadoEm={criadaEm} estado={enviandoAnexo ? "Enviando anexo…" : salvando ? "Salvando…" : "Rascunho"} revisada onRevisar={() => undefined} classeBotao={`${DETAIL_ACTION} text-text-secondary`}
+          passos={{ semMais: !notaId, detalhes: <>
+            <section aria-label="Organização" className="space-y-3"><h3 className="text-xs font-semibold uppercase tracking-wide text-text-muted">Organização</h3>
+              <EquipeSelector espaco={espaco} onChange={(espacoNota) => setDraft((d) => ({ ...d, espacoNota, pastaNota: null }))} disabled={salvando} />
+              {organizador}
+            </section>
+            <section aria-label="Anexos"><AttachmentsField tipo="nota" espaco={espaco} corpo={draft.corpo} onCorpoChange={mudarCorpo} onBusyChange={setEnviandoAnexo} disabled={salvando} compact /></section>
+            {notaId && <Conexoes tipo="nota" id={notaId} compacto />}
+          </> }} />
+      </>, cabecalho.slotAcoes)}
+
+      {!celular && <div className={`flex min-w-0 items-center gap-3 ${modoFocus ? "border-b border-border pb-2" : ""}`}>
         <TitleField
           value={draft.texto}
           onChange={(texto) => setDraft((d) => ({ ...d, texto }))}
           placeholder="Título da nota"
           ariaLabel="Título da nota"
           className={modoFocus ? CAMPO_TITULO_FOCUS : `${CAMPO_TITULO} flex-1`}
-          autoFocus
+          autoFocus={focarTitulo}
         />
-      </div>
+      </div>}
 
-      {!noPainel && organizador}
-      {!noPainel && <AttachmentsField tipo="nota" espaco={espaco} corpo={draft.corpo} onCorpoChange={mudarCorpo} onBusyChange={setEnviandoAnexo} disabled={salvando} compact />}
+      {!noPainel && !celular && organizador}
+      {!noPainel && !celular && <AttachmentsField tipo="nota" espaco={espaco} corpo={draft.corpo} onCorpoChange={mudarCorpo} onBusyChange={setEnviandoAnexo} disabled={salvando} compact />}
 
       <CorpoEditor
         corpo={draft.corpo}
@@ -96,12 +124,13 @@ export function NoteForm({ draft, setDraft, salvando, embedded = false, notaId }
         placeholder="Escreva sua nota… Use #tags e [[links]] para conectar ideias."
         rows={modoFocus ? 18 : 10}
         layout="document"
-        semBorda={modoFocus}
+        semBorda={modoFocus || celular}
         itemId={notaId}
         tintaNotaId={notaId}
+        anexarRef={anexarRef}
       />
 
-      {!noPainel && <p className="flex items-center gap-2 text-sm text-text-secondary"><Cloud size={16} className="text-steel-300" />{enviandoAnexo || salvando ? "Sincronizando…" : "Salva automaticamente enquanto você edita."}</p>}
+      {!noPainel && <p className={`flex items-center gap-2 ${celular ? "text-xs text-text-muted" : "text-sm text-text-secondary"}`}><Cloud size={celular ? 14 : 16} className="text-steel-300" />{enviandoAnexo || salvando ? "Sincronizando…" : "Salva automaticamente enquanto você edita."}</p>}
     </div>
   );
 }

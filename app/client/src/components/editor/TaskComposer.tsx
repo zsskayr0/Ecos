@@ -1,7 +1,7 @@
 import { ChipTag } from "@/components/common/ChipTag";
 import { useEscFecha } from "@/components/common/Dialog";
 import { ArvorePastas } from "@/components/common/ArvorePastas";
-import { useContext, useEffect, useId, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useContext, useEffect, useId, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { CalendarClock, ChevronDown, ChevronRight, Clock, Folder, ListChecks, Plus, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { SubtarefasTela } from "./SubtarefasTela";
@@ -20,8 +20,13 @@ import { Conexoes } from "@/components/common/Conexoes";
 import { TaskDateTimePicker } from "./TaskDateTimePicker";
 import { EquipeSelector } from "./EquipeSelector";
 import { TitleField } from "@/components/common/TitleField";
+import { useTituloNovoComFoco } from "@/lib/titulo-novo-foco";
 import { formatDataHoraCompleta } from "@/lib/format";
 import { NoteOrganizer } from "@/components/editor/NoteOrganizer";
+import { CabecalhoCapturaContext } from "@/screens/Create/cabecalho-captura";
+import { CampoTituloNota } from "@/components/layout/TituloNota";
+import { DETAIL_ACTION } from "@/components/layout/DetailHeader";
+import { OpcoesNota, type PassosNota } from "./OpcoesNota";
 import { PainelFocusControleContext, PainelFocusTarefaContext } from "@/lib/documento-popup";
 
 import { mensagemDeErro } from "@/lib/erros";
@@ -43,7 +48,7 @@ function lerLarguraSidebar(): number {
 }
 const ACTION = "flex min-h-11 min-w-11 items-center justify-center rounded-lg bg-surface-2 text-text-secondary focus-visible:outline focus-visible:outline-2 focus-visible:outline-steel-400";
 
-export function TaskComposer({ createdAt, editedAt, completedAt, postponed, value, onChange, onSave, saving = false, itemId, editing = false, dirty = false, floatingSave = true, showPriority = true, titleActions, timePanel, onUploadingChange, focusMode, painelExtra = false, organizacaoCompacta = false, estadoSalvamento }: {
+export function TaskComposer({ createdAt, editedAt, completedAt, postponed, value, onChange, onSave, saving = false, itemId, editing = false, dirty = false, floatingSave = true, showPriority = true, titleActions, timePanel, onUploadingChange, focusMode, painelExtra = false, organizacaoCompacta = false, estadoSalvamento, menuCelular }: {
   value: TaskFields; onChange: (patch: Partial<TaskFields>) => void; onSave: () => void;
   saving?: boolean; itemId?: string; editing?: boolean; dirty?: boolean;
   /** false quando quem hospeda o compositor já oferece o próprio botão Salvar fixo (desktop). */
@@ -62,7 +67,13 @@ export function TaskComposer({ createdAt, editedAt, completedAt, postponed, valu
   organizacaoCompacta?: boolean;
   /** Modo Focus: texto de gravação mostrado em "Informações", no painel lateral. */
   estadoSalvamento?: string;
+  /** Celular: título no cabeçalho da tela e ⋯ em passos (ver `CabecalhoCapturaContext`). Sem o contexto, nada muda. */
+  menuCelular?: { passos: Omit<PassosNota, "detalhes">; estado: string; erro?: boolean; onExportarPdf?: () => void; acoes?: (fechar: () => void) => ReactNode; extra?: ReactNode; /** Entra em "Detalhes da Tarefa", depois do planejamento (ex.: repetir). */ detalhesExtra?: ReactNode };
 }) {
+  const focarTituloNovo = useTituloNovoComFoco();
+  const cabecalho = useContext(CabecalhoCapturaContext);
+  const modoCab = !!menuCelular && !!cabecalho;
+  const criadaAgora = useMemo(() => new Date().toISOString(), []);
   const id = useId();
   const painelFocus = useContext(PainelFocusTarefaContext);
   const controlePainel = useContext(PainelFocusControleContext);
@@ -72,7 +83,7 @@ export function TaskComposer({ createdAt, editedAt, completedAt, postponed, valu
   // Abre completo ao editar ou quando o rascunho já traz algo do bloco avançado.
   const [maisOpcoes, setMaisOpcoes] = useState(() => editing || Boolean(value.corpo.trim() || value.subtarefas.length || value.pasta || value.tags.length));
   // Na janela Focus (maximizada) há espaço e o painel lateral recebe as opções: não usa a versão enxuta, senão o painel ficaria vazio.
-  const simples = !maisOpcoes && !(focusMode && !!painelFocus);
+  const simples = !modoCab && !maisOpcoes && !(focusMode && !!painelFocus);
   const [uploading, setUploading] = useState(false);
   const [folders, setFolders] = useState<{ caminho: string; nome: string }[]>([]);
   const [newTag, setNewTag] = useState("");
@@ -221,34 +232,54 @@ export function TaskComposer({ createdAt, editedAt, completedAt, postponed, valu
     </div>
   );
   return <div ref={raizComposer} className="flex min-w-0 flex-col gap-6" data-task-composer data-task-focus={focusMode || undefined} onDragEnter={abrirAoArrastarArquivo}>
-    <div className={`flex min-w-0 items-center gap-3 ${focusMode ? "border-b border-border pb-2" : ""}`}>
+    {modoCab && cabecalho?.slotTitulo && createPortal(<CampoTituloNota value={value.titulo} onChange={(titulo) => onChange({ titulo })} placeholder="O que precisa ser feito?" ariaLabel="Título da tarefa" ativo={cabecalho.tituloAtivo} aoAtivar={cabecalho.setTituloAtivo} autoFocus={!editing && focarTituloNovo} />, cabecalho.slotTitulo)}
+    {modoCab && menuCelular && cabecalho?.slotAcoes && createPortal(<>{menuCelular.extra}<OpcoesNota criadoEm={createdAt ?? criadaAgora} atualizadoEm={editedAt ?? createdAt ?? criadaAgora} estado={menuCelular.estado} erro={menuCelular.erro} revisada onRevisar={() => undefined} semSlotEditor rotulo="Opções da tarefa"
+      onExportarPdf={menuCelular.onExportarPdf} acoes={menuCelular.acoes} classeBotao={`${DETAIL_ACTION} text-text-secondary`}
+      passos={{ ...menuCelular.passos, rotuloDetalhes: "Detalhes da Tarefa", subtarefas: { rotulo: value.subtarefas.length ? `Subtarefas (${feitasSub}/${value.subtarefas.length})` : "Subtarefas", onAbrir: () => setSubtarefasAbertas(true) }, detalhes: <>
+        <section aria-label="Prioridade" className="space-y-2"><h3 className="text-xs font-semibold uppercase tracking-wide text-text-muted">Prioridade</h3><TaskPriority comRotulos value={value.prioridade} onChange={(prioridade) => onChange({ prioridade })} /></section>
+        <section aria-label="Planejamento" className="space-y-3"><h3 className="text-xs font-semibold uppercase tracking-wide text-text-muted">Planejamento</h3>
+          <label className="flex min-w-0 flex-col gap-2 text-sm text-text-secondary">Data e horário<TaskDateTimePicker data={value.data} horario={value.horario} onChange={(data, horario) => onChange({ data, horario })} /></label>
+          <div ref={durationMenuRef} className="relative flex flex-col gap-2 text-sm text-text-secondary"><span id={`${id}-duration-label`}>Duração estimada</span><button type="button" aria-haspopup="listbox" aria-expanded={durationMenuOpen} aria-labelledby={`${id}-duration-label`} onClick={() => setDurationMenuOpen((open) => !open)} className="flex h-10 w-fit items-center gap-2 rounded-lg bg-surface-2 px-3 font-mono-value text-sm text-text-primary hover:bg-surface-3"><Clock size={15} className="text-steel-300" />{`${Math.floor(value.duracao / 60)}h ${String(value.duracao % 60).padStart(2, "0")}m`}</button>{durationMenuOpen && <div role="listbox" aria-labelledby={`${id}-duration-label`} className="absolute left-0 top-full z-30 mt-1 max-h-44 w-28 overflow-y-auto rounded-lg border border-border bg-surface-1 p-1 shadow-nav">{Array.from({ length: 49 }, (_, index) => index * 15).map((minutes) => <button key={minutes} type="button" role="option" aria-selected={value.duracao === minutes} onClick={() => { onChange({ duracao: Math.max(1, minutes) }); setDurationMenuOpen(false); }} className={`flex min-h-9 w-full items-center rounded-md px-2 font-mono-value text-xs ${value.duracao === minutes ? "bg-steel-700/40 text-text-primary" : "text-text-secondary hover:bg-surface-2"}`}>{`${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`}</button>)}</div>}</div>
+          {timePanel && <div aria-label="Tempo dedicado" className="pt-1">{timePanel}</div>}
+        </section>
+        {menuCelular.detalhesExtra}
+        <section aria-label="Organização" className="space-y-3"><h3 className="text-xs font-semibold uppercase tracking-wide text-text-muted">Organização</h3>
+          <EquipeSelector espaco={value.espaco} onChange={(espaco) => onChange({ espaco, pasta: null })} />
+          {camposOrganizacao}
+        </section>
+        <section aria-label="Anexos">{anexosCampo}</section>
+        {editing && itemId && <Conexoes tipo="tarefa" id={itemId} versao={editedAt} compacto />}
+      </> }} />
+    </>, cabecalho.slotAcoes)}
+    {!modoCab && <div className={`flex min-w-0 items-center gap-3 ${focusMode ? "border-b border-border pb-2" : ""}`}>
       <TitleField id={`${id}-title`} value={value.titulo} onChange={(titulo) => onChange({ titulo })}
-        placeholder="O que precisa ser feito?" ariaLabel="Título da tarefa" autoFocus={!editing}
+        placeholder="O que precisa ser feito?" ariaLabel="Título da tarefa" autoFocus={!editing && focarTituloNovo}
         className={focusMode ? "ecos-input min-w-0 flex-1 !rounded-none !border-0 !bg-transparent !shadow-none !px-0 !py-0 font-display !text-[2rem] font-semibold leading-tight text-text-primary placeholder:text-text-muted focus-visible:!outline-none" : `${FIELD} flex-1 !py-3 !text-xl`} />
       {titleActions}
-    </div>
-    {organizacaoCompacta && camposOrganizacao}
-    {showPriority && <TaskPriority value={value.prioridade} onChange={(prioridade) => onChange({ prioridade })} />}
+    </div>}
+    {!modoCab && organizacaoCompacta && camposOrganizacao}
+    {showPriority && !modoCab && <TaskPriority value={value.prioridade} onChange={(prioridade) => onChange({ prioridade })} />}
     {simples && <div className="flex flex-col gap-4" data-task-simples>
       <label className="flex min-w-0 flex-col gap-2 text-sm text-text-secondary">Data e horário<TaskDateTimePicker data={value.data} horario={value.horario} onChange={(data, horario) => onChange({ data, horario })} /></label>
       <button type="button" aria-expanded={false} onClick={() => setMaisOpcoes(true)} className="flex min-h-11 w-fit items-center gap-2 text-sm font-medium text-steel-300 hover:underline">
         <SlidersHorizontal size={16} aria-hidden />Mais opções<span className="font-normal text-text-muted">{organizacaoCompacta ? "descrição, anexos, duração e subtarefas" : "descrição, anexos, duração, pasta, tags e subtarefas"}</span>
       </button>
     </div>}
-    {!simples && !anexosNoPainel && anexosCampo}
+    {!simples && !anexosNoPainel && !modoCab && anexosCampo}
     {!simples && <div ref={grade} className="grid min-w-0 gap-7 md:gap-0" style={largo ? { gridTemplateColumns: focusMode ? "minmax(0,1fr)" : `minmax(0,1fr) ${LARGURA_DIVISORIA}px ${larguraSidebar}px` } : undefined}>
       <div className="min-w-0 space-y-6 md:pr-3">
         <section aria-label="Descrição" className="block">
           <CorpoEditor tipo="tarefa" itemId={itemId} corpo={value.corpo} onCorpoChange={(corpo) => onChange({ corpo })}
-            rows={focusMode ? 18 : 10} layout="document" semBorda={focusMode} initialPreview={!!itemId && !lerPreferenciasAplicativo().tarefaAbreEditando} placeholder="Contexto, decisões, links ou um projeto inteiro… Use #tags para organizar." />
+            rows={focusMode ? 18 : 10} layout="document" semBorda={focusMode || modoCab} barraRente={modoCab} paletaSemTinta={modoCab} initialPreview={!!itemId && !lerPreferenciasAplicativo().tarefaAbreEditando} placeholder="Contexto, decisões, links ou um projeto inteiro… Use #tags para organizar." />
         </section>
-        {!anexosNoPainel && secaoSubtarefas("border-t border-border pt-6")}
-        {editing && itemId && !focusMode && <Conexoes tipo="tarefa" id={itemId} versao={editedAt} />}
-        <button type="button" aria-expanded={expanded} aria-controls={`${id}-planning`} onClick={() => setExpanded(!expanded)}
+        {!anexosNoPainel && !modoCab && secaoSubtarefas("border-t border-border pt-6")}
+        {modoCab && subtarefasAbertas && <SubtarefasTela titulo={value.titulo} subtarefas={value.subtarefas} onChange={(subtarefas) => onChange({ subtarefas })} corpo={value.corpo} onCorpoChange={(corpo) => onChange({ corpo })} onFechar={() => setSubtarefasAbertas(false)} />}
+        {editing && itemId && !focusMode && !modoCab && <Conexoes tipo="tarefa" id={itemId} versao={editedAt} />}
+        {!modoCab && <button type="button" aria-expanded={expanded} aria-controls={`${id}-planning`} onClick={() => setExpanded(!expanded)}
           className="flex min-h-12 w-full flex-col gap-2 border-t border-border pt-5 text-left md:hidden">
           <span className="flex w-full items-center gap-2 text-sm font-medium text-text-primary"><SlidersHorizontal size={17} />Mais detalhes<ChevronDown size={18} className={`ml-auto transition-transform motion-reduce:transition-none ${expanded ? "rotate-180" : ""}`} /></span>
           <span className="text-sm text-text-secondary">Agenda e organização</span>
-        </button>
+        </button>}
       </div>
       {largo && !focusMode && <div role="separator" aria-orientation="vertical" aria-label="Redimensionar descrição e planejamento"
         aria-valuenow={larguraSidebar} aria-valuemin={LARGURA_SIDEBAR_MIN} tabIndex={0} title="Arraste para redimensionar — duplo clique restaura"
@@ -257,7 +288,7 @@ export function TaskComposer({ createdAt, editedAt, completedAt, postponed, valu
         className="group relative cursor-col-resize touch-none focus-visible:outline-none">
         <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-border transition-all group-hover:w-0.5 group-hover:bg-steel-400 group-focus-visible:w-0.5 group-focus-visible:bg-steel-400" />
       </div>}
-      {focusMode && painelFocus ? createPortal(<aside id={`${id}-planning`} className="flex min-w-0 flex-col gap-6" aria-label="Opções da tarefa">
+      {modoCab ? null : focusMode && painelFocus ? createPortal(<aside id={`${id}-planning`} className="flex min-w-0 flex-col gap-6" aria-label="Opções da tarefa">
         <div className="ecos-vidro-barra sticky -top-5 z-10 -mx-5 -mt-5 flex items-center justify-between gap-2 bg-base/40 px-5 pb-2 pt-3">
           <h2 className="font-display text-lg font-semibold text-text-primary">Detalhes</h2>
           <button type="button" onClick={controlePainel.alternar} aria-label="Fechar painel lateral" title="Fechar painel lateral" className="flex h-8 w-8 items-center justify-center rounded-md text-text-muted hover:bg-surface-3 hover:text-text-primary"><X size={15} /></button>
@@ -303,7 +334,7 @@ export function TaskComposer({ createdAt, editedAt, completedAt, postponed, valu
         </section>
       </aside>}
     </div>}
-    {!anexosNoPainel && <footer className="flex flex-col gap-3 border-t border-border pt-4 md:flex-row md:items-center md:justify-between">{informacoes}</footer>}
+    {!anexosNoPainel && !modoCab && <footer className="flex flex-col gap-3 border-t border-border pt-4 md:flex-row md:items-center md:justify-between">{informacoes}</footer>}
     {editing && floatingSave && (dirty || saving) && <FloatingSaveButton onSave={onSave} disabled={!value.titulo.trim() || uploading} saving={saving} />}
   </div>;
 }

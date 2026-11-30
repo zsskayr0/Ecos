@@ -78,7 +78,7 @@ export function SoltarMarkdown({ pasta, children, className }: { pasta?: string;
 export function BotaoImportarNotas() {
   const entrada = useRef<HTMLInputElement>(null);
   return <>
-    <button type="button" onClick={() => entrada.current?.click()} title="Importar arquivos .md ou .docx como notas" className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-text-muted hover:bg-surface-2 hover:text-text-primary"><FileUp size={14} />Importar</button>
+    <button type="button" onClick={() => entrada.current?.click()} title="Importar arquivos .md ou .docx como notas" aria-label="Importar arquivos .md ou .docx como notas" className="flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-text-muted hover:bg-surface-2 hover:text-text-primary max-sm:h-9 max-sm:w-9 max-sm:justify-center max-sm:px-0"><FileUp size={16} /><span className="max-sm:hidden">Importar</span></button>
     <input ref={entrada} type="file" multiple accept=".md,.markdown,.docx,text/markdown" className="hidden" aria-hidden tabIndex={-1}
       onChange={(e) => { const arquivos = Array.from(e.target.files ?? []); e.target.value = ""; if (arquivos.length) window.dispatchEvent(new CustomEvent(EVENTO_IMPORTAR_NOTAS, { detail: arquivos })); }} />
   </>;

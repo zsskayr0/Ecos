@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, type KeyboardEvent } from "react";
 import { useIsMobile } from "@/lib/use-viewport";
 
 interface Props {
@@ -9,6 +9,8 @@ interface Props {
   ariaLabel: string;
   className: string;
   autoFocus?: boolean;
+  /** Celular: começa com uma linha só (sem a altura mínima de duas) e cresce até a terceira. */
+  compacto?: boolean;
 }
 
 /**
@@ -32,9 +34,26 @@ export function tabParaCorpo(e: KeyboardEvent<HTMLElement>) {
  * longo. Começa com espaço para duas linhas e cresce somente até a terceira
  * para não deslocar o restante do editor de forma inesperada.
  */
-export function TitleField({ id, value, onChange, placeholder, ariaLabel, className, autoFocus }: Props) {
+export function TitleField({ id, value, onChange, placeholder, ariaLabel, className, autoFocus, compacto }: Props) {
   const mobile = useIsMobile();
   const area = useRef<HTMLTextAreaElement>(null);
+  const linha = useRef<HTMLInputElement>(null);
+
+  // O autoFocus nativo se perde quando a tela entra animada ou vem de um popup (principalmente no celular):
+  // foca ao montar e insiste enquanto a animação de entrada termina, parando se a pessoa já foi para outro campo.
+  useEffect(() => {
+    if (!autoFocus) return;
+    const campo = () => area.current ?? linha.current;
+    const focar = () => {
+      const el = campo();
+      if (!el || (document.activeElement && document.activeElement !== document.body && document.activeElement !== el)) return;
+      if (document.activeElement !== el) el.focus({ preventScroll: true });
+      el.select();
+    };
+    focar();
+    const timers = [80, 250, 500].map((ms) => window.setTimeout(focar, ms));
+    return () => timers.forEach(window.clearTimeout);
+  }, [autoFocus]);
 
   useLayoutEffect(() => {
     if (!mobile || !area.current) return;
@@ -48,21 +67,21 @@ export function TitleField({ id, value, onChange, placeholder, ariaLabel, classN
   }, [mobile, value]);
 
   if (!mobile) {
-    return <input id={id} value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} aria-label={ariaLabel} autoFocus={autoFocus} className={className} onKeyDown={tabParaCorpo} />;
+    return <input ref={linha} id={id} value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} aria-label={ariaLabel} autoFocus={autoFocus} className={className} onKeyDown={tabParaCorpo} />;
   }
 
   return (
     <textarea
       ref={area}
       id={id}
-      rows={2}
+      rows={compacto ? 1 : 2}
       value={value}
       onChange={(event) => onChange(event.target.value)}
       placeholder={placeholder}
       aria-label={ariaLabel}
       autoFocus={autoFocus}
       onKeyDown={tabParaCorpo}
-      className={`${className} min-h-[80px] max-h-[108px] resize-none overflow-y-auto leading-7`}
+      className={`${className} ${compacto ? "" : "min-h-[80px]"} max-h-[108px] resize-none overflow-y-auto leading-7`}
     />
   );
 }

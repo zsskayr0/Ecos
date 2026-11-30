@@ -1,3 +1,4 @@
+import { Unlink } from "lucide-react";
 import { SkeletonItens } from "@/components/common/SkeletonTelas";
 import { EstadoErro } from "@/components/common/EstadoErro";
 import { useEffect, useState } from "react";
@@ -55,11 +56,11 @@ export function NotesRootScreen() {
 
   return (
     <SoltarMarkdown className="min-h-full px-4 pt-1">
-      <div className="mb-4 flex items-center justify-between">
-        <h1 className="font-display text-2xl text-text-primary">Notas</h1>
-        <div className="flex items-center gap-2">
+      <div className="mb-4 flex items-center justify-between gap-2">
+        <h1 className="min-w-0 truncate font-display text-2xl text-text-primary">Notas</h1>
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           <BotaoImportarNotas />
-          <button type="button" onClick={() => navigate("/notas/links-quebrados")} title="Links [[...]] sem nota de destino" className="rounded-lg px-2 py-1.5 text-xs font-medium text-text-muted hover:bg-surface-2 hover:text-text-primary">Links quebrados</button>
+          <button type="button" onClick={() => navigate("/notas/links-quebrados")} title="Links [[...]] sem nota de destino" aria-label="Links [[...]] sem nota de destino" className="flex shrink-0 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-text-muted hover:bg-surface-2 hover:text-text-primary max-sm:h-9 max-sm:w-9 max-sm:px-0"><Unlink size={16} className="sm:hidden" /><span className="max-sm:hidden">Links quebrados</span></button>
           <ViewModeToggle modo={modo} onMudar={setModo} />
         </div>
       </div>

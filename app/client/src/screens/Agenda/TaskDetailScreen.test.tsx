@@ -6,7 +6,7 @@ const viewport = vi.hoisted(() => ({ desktop: true }));
 
 vi.mock("@/lib/use-viewport", () => ({ useIsDesktop: () => viewport.desktop }));
 vi.mock("@/components/editor/TaskComposer", () => ({
-  TaskComposer: ({ titleActions }: { titleActions?: React.ReactNode }) => <div>{titleActions}</div>,
+  TaskComposer: ({ titleActions, menuCelular }: { titleActions?: React.ReactNode; menuCelular?: { acoes?: (fechar: () => void) => React.ReactNode } }) => <div>{titleActions}{menuCelular?.acoes?.(() => undefined)}</div>,
 }));
 vi.mock("@/components/layout/DetailHeader", () => ({
   DETAIL_ACTION: "",

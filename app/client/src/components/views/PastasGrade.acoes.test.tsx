@@ -61,7 +61,7 @@ describe("ações e árvore de destino das pastas", () => {
     }));
     const confirmacao = screen.getByRole("status");
     expect(confirmacao.textContent).toContain("Pasta movida com sucesso.");
-    expect(confirmacao.className).toContain("bg-success");
+    expect(confirmacao.className).toContain("text-success");
   });
 });
 

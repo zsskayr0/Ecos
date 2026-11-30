@@ -28,7 +28,8 @@ export function TaskForm({ draft, setDraft, onSalvar, salvando, embedded = false
   const acoesFocus = useContext(AcoesFocusContext);
   return <div className={`min-w-0 pb-5 ${embedded ? "pt-5 md:pt-4" : "pt-1"}`}>
     {embedded && focoDocumento && acoesFocus && createPortal(<BotaoCopiarCaminho variante="pequeno" tipo="tarefa" espaco={draft.espacoTarefa ?? espacoAtivo} pasta={draft.pastaTarefa} titulo={draft.texto} />, acoesFocus)}
-    <TaskComposer value={fieldsFromDraft(draft, espacoAtivo)} saving={salvando} onSave={onSalvar} showPriority={!embedded} organizacaoCompacta={!embedded} focusMode={embedded && focoDocumento}
+    <TaskComposer value={fieldsFromDraft(draft, espacoAtivo)} saving={salvando} onSave={onSalvar} showPriority={!embedded} organizacaoCompacta={!embedded}
+      menuCelular={!embedded ? { passos: { semMais: true }, estado: salvando ? "Salvando…" : "Rascunho" } : undefined} focusMode={embedded && focoDocumento}
       estadoSalvamento={salvando ? "Sincronizando…" : "Salva automaticamente enquanto você edita."}
       titleActions={embedded && !focoDocumento && prioridade}
       painelExtra={embedded && focoDocumento ? <section aria-label="Prioridade" className="space-y-3">

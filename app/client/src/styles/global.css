@@ -1297,3 +1297,12 @@ html[data-reduzir-movimento] .ecos-vidro, html[data-reduzir-movimento] .ecos-vid
   -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 56px), rgb(0 0 0 / 0.75) calc(100% - 42px), rgb(0 0 0 / 0.4) calc(100% - 26px), rgb(0 0 0 / 0.12) calc(100% - 12px), transparent 100%);
   mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 56px), rgb(0 0 0 / 0.75) calc(100% - 42px), rgb(0 0 0 / 0.4) calc(100% - 26px), rgb(0 0 0 / 0.12) calc(100% - 12px), transparent 100%);
 }
+
+/* Avisos (toast): descem do topo com uma folga elástica e sobem de volta ao sair. O translateX(-50%) centraliza (o arraste usa o mesmo transform). */
+@keyframes ecos-aviso-entra { 0% { opacity: 0; transform: translateX(-50%) translateY(-18px) scale(0.9); } 60% { opacity: 1; } 100% { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); } }
+@keyframes ecos-aviso-sai { from { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); } to { opacity: 0; transform: translateX(-50%) translateY(-14px) scale(0.94); } }
+.ecos-aviso[data-estado="aberto"] { animation: ecos-aviso-entra 420ms cubic-bezier(.34, 1.4, .5, 1); }
+.ecos-aviso[data-estado="saindo"] { animation: ecos-aviso-sai 280ms cubic-bezier(.4, 0, 1, 1) forwards; }
+@media (prefers-reduced-motion: reduce) { .ecos-aviso[data-estado] { animation: none; } .ecos-aviso[data-estado="saindo"] { opacity: 0; } }
+html[data-reduzir-movimento] .ecos-aviso[data-estado] { animation: none; }
+html[data-reduzir-movimento] .ecos-aviso[data-estado="saindo"] { opacity: 0; }

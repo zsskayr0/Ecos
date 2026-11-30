@@ -49,6 +49,10 @@ interface Props {
   layout?: "split" | "document";
   /** Layout "document" sem moldura: o texto ocupa todo o espaço, como numa nota do Obsidian (modo foco). */
   semBorda?: boolean;
+  /** Sem moldura, com a barra flutuante rente ao texto (menos espaço entre as duas). */
+  barraRente?: boolean;
+  /** Celular: a barra de formatação vira a paleta flutuante (arrastável) mesmo sem escrita à mão (tarefas). */
+  paletaSemTinta?: boolean;
   /** Tarefas existentes abrem a descrição em leitura, mantendo a edição a um clique. */
   initialPreview?: boolean;
   /** Nota em edição: some da lista do `[[` (não linka para si). */
@@ -81,7 +85,7 @@ const AVISO_DIGITAR_COM_TINTA = "ecos.tinta.aviso-digitar";
  * completa é a própria "aba de cima" pedida, sem seção separada ocupando
  * a tela pequena. Desktop mantém textarea + preview lado a lado.
  */
-export function CorpoEditor({ corpo, onCorpoChange: onCorpoChangeExterno, itemId, tipo, placeholder, rows = 8, layout = "split", initialPreview = false, semBorda = false, notaId, espaco, tintaNotaId, aoMudarEscrita, fechando = false, anexarRef }: Props) {
+export function CorpoEditor({ corpo, onCorpoChange: onCorpoChangeExterno, itemId, tipo, placeholder, rows = 8, layout = "split", initialPreview = false, semBorda = false, barraRente = false, paletaSemTinta = false, notaId, espaco, tintaNotaId, aoMudarEscrita, fechando = false, anexarRef }: Props) {
   // ---- Modo de escrita (tinta). Sem `tintaNotaId` nada disto aparece. ----
   const tinta = useTinta(tintaNotaId);
   const [viewContador, setViewContador] = useState<import("@codemirror/view").EditorView | null>(null);
@@ -207,7 +211,7 @@ export function CorpoEditor({ corpo, onCorpoChange: onCorpoChangeExterno, itemId
     return () => window.clearTimeout(t);
   }, [escrevendo]);
   // No celular, a formatação do Modo texto também é a paleta flutuante (e a nota perde a moldura, como no Modo de escrita).
-  const usaPaleta = !!tintaNotaId && barraCompacta && layout === "document";
+  const usaPaleta = (!!tintaNotaId || paletaSemTinta) && barraCompacta && layout === "document";
   // Modo Fluido ou Página (celular): o padrão vem das configurações; uma troca vale por 2 minutos depois de fechar a nota.
   const [modoNota, setModoNota] = useState<ModoVisualNota>(() => modoInicialDaNota(tintaNotaId, "edicao"));
   const trocouModo = useRef(false);
@@ -563,7 +567,7 @@ export function CorpoEditor({ corpo, onCorpoChange: onCorpoChangeExterno, itemId
             className={`${compacto ? "h-6 w-6" : "h-9 w-9"} rounded-full border-2 ${f.cor ? "ecos-vidro" : "transition-transform"} ${folha.fundo === f.id ? "scale-110 border-steel-400" : "border-border"}`} style={{ background: f.cor ?? "rgb(var(--ecos-surface-1-rgb))", "--cor": f.cor ?? "transparent" } as React.CSSProperties}>{f.cor === null && <Contrast size={compacto ? 14 : 18} strokeWidth={2} className="mx-auto text-text-secondary" aria-hidden />}</button>)}
         </div>
       </div>}
-      {usaPaleta && <SeletorVisualizacao modo={modoNota} travado={comTinta || escrevendo} aoEscolher={escolherModoNota} />}
+      {usaPaleta && !!tintaNotaId && <SeletorVisualizacao modo={modoNota} travado={comTinta || escrevendo} aoEscolher={escolherModoNota} />}
       {escrevendo && <label className="flex min-h-[44px] items-center justify-between gap-3 text-sm text-text-secondary">Desenhar com o dedo<Toggle checked={dedoDesenha} onChange={setDedoDesenha} label="Desenhar com o dedo" /></label>}
       <button type="button" className={itemMenu} onClick={() => { fecharMenu(); if (document.fullscreenElement) void document.exitFullscreen(); else void document.documentElement.requestFullscreen?.(); }}><Maximize size={compacto ? 15 : 16} className="ecos-menu-icone" />Tela cheia</button>
       <button type="button" className={itemMenu} onClick={() => { fecharMenu(); window.setTimeout(() => window.print(), 350); }}><Printer size={compacto ? 15 : 16} className="ecos-menu-icone" />Imprimir</button>
@@ -591,7 +595,7 @@ export function CorpoEditor({ corpo, onCorpoChange: onCorpoChangeExterno, itemId
           podeDesfazer={tinta.podeDesfazer} podeRefazer={tinta.podeRefazer} onDesfazer={tinta.desfazer} onRefazer={tinta.refazer}
           ehMobile={ehMobile} vertical={vertical} alinhar={alinhar} embaixo={embaixo} />}
       </PaletaFlutuante>}
-      {usaPaleta && tinta.carregado && (!escrevendo || formatSaindo) && <PaletaFlutuante desvanecer saindo={escrevendo || fechando} rotulo="Formatação da descrição" iconeBolinha={Type} iconeSair={PenLine} rotuloSair="Escrever à mão" aoSair={alternarEscrita} reservarTopo>
+      {usaPaleta && (tinta.carregado || !tintaNotaId) && (!escrevendo || formatSaindo) && <PaletaFlutuante desvanecer saindo={escrevendo || fechando} rotulo="Formatação da descrição" iconeBolinha={Type} iconeSair={PenLine} rotuloSair="Escrever à mão" aoSair={tintaNotaId ? alternarEscrita : undefined} reservarTopo>
         {({ vertical, alinhar }) => <BarraFormatacao estilo={estiloAtual} onEstilo={aplicarEstilo} ehMobile={ehMobile} vertical={vertical} alinhar={alinhar}
           grupos={[
             [{ valor: "negrito", rotulo: "Negrito", atalho: "Ctrl+B", icone: Bold, executar: () => alternarInline("**") }, { valor: "italico", rotulo: "Itálico", atalho: "Ctrl+I", icone: Italic, executar: () => alternarInline("_") }, comandosExtras[0]!],
@@ -602,7 +606,7 @@ export function CorpoEditor({ corpo, onCorpoChange: onCorpoChangeExterno, itemId
       </PaletaFlutuante>}
       {/* Modo escrita: guarda o lugar da barra de formatação, para o texto (e a tinta) não pular ao trocar de modo. */}
       {escrevendo && !usaPaleta && semBorda && <div aria-hidden className="mb-7" style={{ height: alturaBarra.current || 46 }} />}
-      {!escrevendo && !usaPaleta && <div className={`${fechando ? "ecos-barra-sai" : "ecos-barra-entra"} ecos-editor-floating sticky z-20 flex flex-wrap items-center gap-0.5 px-2 py-1.5 ${semBorda ? "mx-auto mb-7 w-fit max-w-full rounded-2xl border border-steel-400/25 bg-surface-2/45 px-3 shadow-nav backdrop-blur-xl backdrop-saturate-150 [box-shadow:inset_0_1px_0_rgb(255_255_255/0.07),0_8px_28px_rgb(0_0_0/0.28)]" : "rounded-t-xl border-b border-border bg-surface-1"}`} style={semBorda ? { top: "calc(var(--ecos-editor-sticky-top, 0px) + 16px)" } : undefined} data-editor-toolbar role="toolbar" aria-label="Formatação da descrição" ref={(el) => { if (el?.offsetHeight) alturaBarra.current = el.offsetHeight; }}>
+      {!escrevendo && !usaPaleta && <div className={`${fechando ? "ecos-barra-sai" : "ecos-barra-entra"} ecos-editor-floating sticky z-20 flex flex-wrap items-center gap-0.5 px-2 py-1.5 ${semBorda ? `mx-auto ${barraRente ? "mb-3" : "mb-7"} w-fit max-w-full rounded-2xl border border-steel-400/25 bg-surface-2/45 px-3 shadow-nav backdrop-blur-xl backdrop-saturate-150 [box-shadow:inset_0_1px_0_rgb(255_255_255/0.07),0_8px_28px_rgb(0_0_0/0.28)]` : "rounded-t-xl border-b border-border bg-surface-1"}`} style={semBorda ? { top: "calc(var(--ecos-editor-sticky-top, 0px) + 16px)" } : undefined} data-editor-toolbar role="toolbar" aria-label="Formatação da descrição" ref={(el) => { if (el?.offsetHeight) alturaBarra.current = el.offsetHeight; }}>
         {barraEstreita
           // Coluna estreita no desktop: a mesma barra do celular (grupos que rolam na horizontal + "⋯").
           ? <div className={`min-w-0 flex-1 transition-opacity duration-[250ms] ${preview ? "pointer-events-none opacity-35" : "opacity-100"}`} aria-hidden={preview || undefined}>
@@ -666,7 +670,7 @@ export function CorpoEditor({ corpo, onCorpoChange: onCorpoChangeExterno, itemId
         ? <div style={estiloColuna} className={`ecos-respiro-titulos min-w-0 break-words text-sm ${semBorda ? "min-h-[60vh] px-0.5 py-2" : "min-h-40 rounded-b-xl p-4"} [&_pre]:overflow-x-auto [&_img]:max-w-full`}>{corpo.trim() ? <MarkdownPreview corpo={corpo} itemId={itemId} tipo={tipo} /> : <p className="text-text-muted">Nada para pré-visualizar ainda.</p>}</div>
         : <div style={semBorda && folha.estilo !== "lisa" ? { ...estiloColuna, ...estiloGrade } : estiloColuna} className="ecos-respiro-titulos min-w-0"><EditorVivo aoCriarView={setViewContador} corpo={corpo} onCorpoChange={onCorpoChange} areaRef={editorRef} ariaLabel={tipo === "tarefa" ? "Descrição da tarefa" : "Conteúdo da nota"} placeholder={placeholder}
             alturaMinima={semBorda ? "60vh" : "10rem"} resolverImagem={(src) => resolverSrcImagem(src, itemId, tipo)} atalhos={atalhosEditor}
-            className={semBorda ? "px-0.5 py-[var(--ecos-linha-nota)]" : "p-4"} aoAbrirWikilink={abrirWikilink} wikilinks={{ notaAtualId: notaId ?? itemId, espaco }} blocosSubtarefas={tipo === "tarefa"} /></div>}
+            className={semBorda ? (barraRente ? "px-4 py-[var(--ecos-linha-nota)]" : "px-0.5 py-[var(--ecos-linha-nota)]") : "p-4"} aoAbrirWikilink={abrirWikilink} wikilinks={{ notaAtualId: notaId ?? itemId, espaco }} blocosSubtarefas={tipo === "tarefa"} /></div>}
       {!escrevendo && <SumarioLateral aberto={sumarioLateral} corpo={corpo} view={preview ? null : viewContador} raiz={raizRef} aoFechar={() => alternarSumarioLateral(false)} />}
       {!preview && !escrevendo && !barraCompacta && <ContadorTexto view={viewContador} paginas={tipo === "nota"} className="px-2 pb-1 text-right" />}
       {ajudaAberta && <FolhaAtalhosEditor aoFechar={() => { setAjudaAberta(false); editorRef.current?.focus(); }} />}

@@ -4,7 +4,7 @@ import { exportarDocumentosEmPdf } from "@/lib/exportar-pdf";
 import { SkeletonTarefaDetalhe } from "@/components/common/SkeletonTelas";
 import { FalhaCarga, PRAZO_CARGA_MS } from "@/components/common/FalhaCarga";
 import { useAtraso } from "@/lib/use-atraso";
-import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate, useParams } from "react-router-dom";
 import { Archive, ArchiveRestore, Trash2, CheckCircle2, Circle, AlertTriangle, ListX, Check, Copy, Loader2, PanelRightClose, PanelRightOpen, FileDown, ListTree, ListChecks } from "lucide-react";
@@ -12,6 +12,8 @@ import { OpcoesNota } from "@/components/editor/OpcoesNota";
 import { alternarSumarioLateral, reiniciarSumarioLateral, useSumarioLateralAberto } from "@/components/editor/sumario-lateral-estado";
 import { BotaoCopiarCaminho } from "@/components/common/BotaoCopiarCaminho";
 import { DetailHeader, DETAIL_ACTION } from "@/components/layout/DetailHeader";
+import { VeuTitulo } from "@/components/layout/TituloNota";
+import { CabecalhoCapturaContext } from "@/screens/Create/cabecalho-captura";
 import { tarefas, ApiError, type EscopoSerie, type TarefaDetalhe } from "@/lib/api";
 import { RecorrenciaTarefa } from "@/components/editor/RecorrenciaTarefa";
 import { TaskComposer } from "@/components/editor/TaskComposer";
@@ -24,6 +26,7 @@ import { avisarExcluido } from "@/lib/desfazer";
 import { EMPTY_TASK, taskFromDetail, taskScheduledAt, taskTags, type TaskFields } from "@/lib/task-fields";
 import { useRefreshBus } from "@/lib/refresh-bus";
 import { definirStatusOtimista } from "@/lib/status-otimista";
+import { ehFalhaTransitoria, useReenvioAutomatico } from "@/lib/salvamento-otimista";
 import { useIsDesktop } from "@/lib/use-viewport";
 import { AcoesFocusContext, AcoesEsquerdaFocusContext, AcoesJanelaContext, FecharDocumentoContext, ModoFocusDocumentoContext, PainelFocusControleContext, TituloJanelaContext } from "@/lib/documento-popup";
 
@@ -52,9 +55,14 @@ export function TaskDetailScreen() {
   const [escopo, setEscopo] = useState<EscopoSerie>("esta");
   const [enviandoArquivo, setEnviandoArquivo] = useState(false);
   const [timeEntries, setTimeEntries] = useState<{ id: string; tipo: "planejado" | "real"; inicio_em: string; duracao_min: number }[]>([]);
-  const [registrandoTempo, setRegistrandoTempo] = useState(false);
   const [subtarefasAbertas, setSubtarefasAbertas] = useState(false);
+  const [falhaPassageira, setFalhaPassageira] = useState(false);
   const desktop = useIsDesktop();
+  // Celular: título e ícones moram no cabeçalho (o TaskComposer os entrega pelos encaixes) e o título aberto expande com blur.
+  const [slotTitulo, setSlotTitulo] = useState<HTMLElement | null>(null);
+  const [slotAcoes, setSlotAcoes] = useState<HTMLElement | null>(null);
+  const [tituloAtivo, setTituloAtivo] = useState(false);
+  const cabecalho = useMemo(() => ({ slotTitulo, slotAcoes, tituloAtivo, setTituloAtivo }), [slotTitulo, slotAcoes, tituloAtivo]);
   const definirTituloJanela = useContext(TituloJanelaContext);
   const fecharDocumento = useContext(FecharDocumentoContext);
   const modoFocus = useContext(ModoFocusDocumentoContext);
@@ -76,12 +84,13 @@ export function TaskDetailScreen() {
   const carregarTempo = useCallback(() => { if (id) tarefas.timeEntries.listar(id).then(setTimeEntries).catch(() => {}); }, [id]);
   useEffect(() => { carregarTempo(); }, [carregarTempo]);
 
+  /** Otimista: o tempo já aparece na lista; se o servidor recusar, sai de lá e o erro aparece. */
   async function adicionarTempo(tipo: "planejado" | "real") {
-    if (!id || registrandoTempo) return;
-    setRegistrandoTempo(true);
-    try { await tarefas.timeEntries.criar(id, { tipo, inicio_em: new Date().toISOString(), duracao_min: value.duracao }); await carregarTempo(); notificar(); }
-    catch (e) { setErro(mensagemDeErro(e, "Não foi possível registrar o tempo.")); }
-    finally { setRegistrandoTempo(false); }
+    if (!id) return;
+    const entrada = { id: `otimista-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, tipo, inicio_em: new Date().toISOString(), duracao_min: value.duracao };
+    setTimeEntries((lista) => [...lista, entrada]);
+    try { await tarefas.timeEntries.criar(id, { tipo, inicio_em: entrada.inicio_em, duracao_min: entrada.duracao_min }); carregarTempo(); notificar(); }
+    catch (e) { setTimeEntries((lista) => lista.filter((x) => x.id !== entrada.id)); setErro(mensagemDeErro(e, "Não foi possível registrar o tempo.")); }
   }
   useEffect(() => { definirTituloJanela?.(value.titulo.trim()); }, [definirTituloJanela, value.titulo]);
 
@@ -113,15 +122,16 @@ export function TaskDetailScreen() {
     if (!id) return;
     if (salvamentoEmCurso.current) { await salvamentoEmCurso.current; return sincronizar(); }
     const snapshot = valueRef.current;
-    if (!snapshot.titulo.trim() || iguais(snapshot, salvoRef.current)) return;
+    // Título em branco passa: o servidor mantém o título atual e grava o resto (antes, nada era salvo até digitar um título).
+    if (iguais(snapshot, salvoRef.current)) return;
     const pedido = (async () => {
-      setSalvando(true); setErro(null);
+      setSalvando(true); setErro(null); setFalhaPassageira(false);
       try {
         await tarefas.atualizar(id, tarefaRef.current?.serie ? { ...payload(snapshot), escopo } : payload(snapshot));
         setSalvo(snapshot); notificar();
         setTarefa((t) => t ? { ...t, atualizado_em: new Date().toISOString() } : t);
         if (iguais(valueRef.current, snapshot)) removerRascunho(id);
-      } catch (e) { setErro(mensagemDeErro(e, "Não foi possível sincronizar as alterações.")); }
+      } catch (e) { setErro(mensagemDeErro(e, "Não foi possível sincronizar as alterações.")); setFalhaPassageira(ehFalhaTransitoria(e)); }
       finally { setSalvando(false); }
     })();
     salvamentoEmCurso.current = pedido;
@@ -129,6 +139,8 @@ export function TaskDetailScreen() {
   }, [id, notificar, escopo]);
 
   const sujo = tarefa ? !iguais(value, salvo) : false;
+  // Falha passageira (limite de pedidos, servidor ocupado): o salvamento insiste sozinho, sem a pessoa digitar de novo.
+  useReenvioAutomatico(falhaPassageira, () => { void sincronizarRef.current(); });
   // Trocar de tarefa (Modo Slide) desmonta esta tela: o que ainda não foi sincronizado segue para o servidor.
   const sincronizarRef = useRef(sincronizar);
   sincronizarRef.current = sincronizar;
@@ -146,14 +158,14 @@ export function TaskDetailScreen() {
 
   async function alternarStatus() {
     if (!id || !tarefa || atualizandoStatus) return;
-    await sincronizar();
     const status = tarefa.status === "concluida" ? "pendente" : "concluida";
     const anterior = tarefa;
     setErro(null);
+    // Otimista: a tela muda antes de qualquer espera; o texto pendente é enviado logo antes do status, em segundo plano.
     const reverter = definirStatusOtimista([id], status);
     setTarefa((t) => t ? { ...t, status, concluida_em: status === "concluida" ? new Date().toISOString() : null } : t);
     if (status === "concluida") fecharDocumento?.();
-    try { await tarefas.atualizarStatus(id, status); notificar(); }
+    try { await sincronizar().catch(() => undefined); await tarefas.atualizarStatus(id, status); notificar(); }
     catch (e) { reverter(); setTarefa(anterior); setErro(mensagemDeErro(e, "Não foi possível atualizar o status.")); }
   }
   /** Arquivar = "não farei": a tarefa sai das listas operacionais sem ser apagada. Arquivada, o mesmo botão desarquiva. */
@@ -231,14 +243,24 @@ export function TaskDetailScreen() {
   </> : null;
 
   const ctxSubtarefas = { subtarefas: value.subtarefas, onChange: (subtarefas: TaskFields["subtarefas"]) => setValue((anterior) => ({ ...anterior, subtarefas })), onAbrirTodas: () => setSubtarefasAbertas(true) };
+  const recorrencia = tarefa ? <RecorrenciaTarefa tarefaId={tarefa.id} serie={tarefa.serie ?? null} temData={!!value.data} concluida={tarefa.status === "concluida"} escopo={escopo} onEscopo={setEscopo} onMudou={() => void recarregarSerie()} /> : null;
   const conteudo = <div className="ecos-detail-content">
     {erro && <div role="alert" className="mb-5 flex items-start gap-2 rounded-xl border border-error/40 bg-error/10 p-3 text-sm text-error"><AlertTriangle size={17} className="mt-0.5 shrink-0" />{erro}</div>}
     {naoEncontrada ? <EmptyState icon={ListX} title="Essa tarefa sumiu." subtitle="Pode ter sido movida ou apagada." /> : !tarefa ? (erro || demorou ? <FalhaCarga motivo={erro} ressalva="A tarefa não foi apagada." aoTentar={() => setTentativa((n) => n + 1)} /> : <SkeletonTarefaDetalhe desktop={desktop} rotulo="Carregando…" />) : <>
       <ConfirmDeleteDialog open={confirmandoDelete} title="Apagar esta tarefa?" busy={salvando} onCancel={() => setConfirmandoDelete(false)} onConfirm={excluir}
         description={!tarefa.serie ? undefined : escopo === "esta" ? "Só esta ocorrência vai para a Lixeira; a série continua com a próxima. Para encerrar a série, mude \"Ao editar, aplicar a\" em Repetir." : escopo === "proximas" ? "Esta ocorrência vai para a Lixeira e a série é encerrada: nenhuma próxima será criada." : "Esta e as outras ocorrências pendentes vão para a Lixeira e a série é encerrada. As já concluídas ficam."} />
       {subtarefasAbertas && <SubtarefasTela titulo={value.titulo} subtarefas={value.subtarefas} onChange={(subtarefas) => setValue((anterior) => ({ ...anterior, subtarefas }))} corpo={value.corpo} onCorpoChange={(corpo) => setValue((anterior) => ({ ...anterior, corpo }))} onFechar={() => setSubtarefasAbertas(false)} />}
-      {!desktop && <div className="mb-6 flex items-center gap-3"><button type="button" onClick={() => setSubtarefasAbertas(true)} aria-label={rotuloSubtarefas} title={rotuloSubtarefas} className="order-last ml-auto flex min-h-11 items-center gap-1.5 rounded-lg border border-border px-3 text-sm text-text-secondary"><ListChecks size={17} />{value.subtarefas.length > 0 && <span className="font-mono-value">{contagemSubtarefas}</span>}</button><button type="button" onClick={alternarStatus} disabled={atualizandoStatus} aria-label={tarefa.status === "concluida" ? "Reabrir tarefa" : "Concluir tarefa"} aria-pressed={tarefa.status === "concluida"} className="flex min-h-11 min-w-11 items-center justify-center rounded-lg text-text-secondary disabled:opacity-40">{tarefa.status === "concluida" ? <CheckCircle2 size={25} className="text-success" /> : <Circle size={25} />}</button><h1 className="font-display text-2xl text-text-primary">{tarefa.status === "concluida" ? "Tarefa concluída" : "Editar tarefa"}</h1></div>}
-      <TaskComposer key={id} itemId={id} editing createdAt={tarefa.criado_em} editedAt={tarefa.atualizado_em ?? tarefa.criado_em} completedAt={tarefa.status === "concluida" ? tarefa.concluida_em : null} postponed={rotuloAdiamento(tarefa.adiada_de, tarefa.adiamentos)} dirty={sujo} value={value} onChange={(patch) => setValue((previous) => ({ ...previous, ...patch }))} onSave={sincronizar} saving={salvando && !confirmandoDelete} floatingSave={false} showPriority={!desktop} focusMode={modoFocus} onUploadingChange={setEnviandoArquivo} timePanel={<><div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-text-secondary">Tempo realizado <span className="font-mono-value text-text-primary">{timeEntries.filter((e) => e.tipo === "real").reduce((n, e) => n + e.duracao_min, 0)} min</span></p><button type="button" onClick={() => adicionarTempo("real")} disabled={registrandoTempo} className="min-h-9 rounded-lg border border-success px-3 text-sm text-success disabled:opacity-40">Registrar tempo</button></div>{timeEntries.length > 0 && <div className="overflow-hidden rounded-lg border border-border">{timeEntries.map((entry) => <div key={entry.id} className="flex items-center justify-between gap-3 border-b border-border px-3 py-2 text-sm last:border-0"><span className="text-text-secondary">{new Date(entry.inicio_em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</span><span className={entry.tipo === "planejado" ? "text-steel-300" : "text-success"}>{entry.tipo === "planejado" ? "Planejado" : "Real"} · {entry.duracao_min} min</span></div>)}</div>}</>} titleActions={desktop && (modoFocus && acoesFocus ? createPortal(acoesDoCabecalho, acoesFocus) : <div className="flex shrink-0 items-center gap-2">
+      <TaskComposer key={id} itemId={id} editing createdAt={tarefa.criado_em} editedAt={tarefa.atualizado_em ?? tarefa.criado_em} completedAt={tarefa.status === "concluida" ? tarefa.concluida_em : null} postponed={rotuloAdiamento(tarefa.adiada_de, tarefa.adiamentos)} dirty={sujo} value={value} onChange={(patch) => setValue((previous) => ({ ...previous, ...patch }))} onSave={sincronizar} saving={salvando && !confirmandoDelete} floatingSave={false} showPriority={!desktop} focusMode={modoFocus}
+        menuCelular={!desktop ? {
+          passos: { arquivada: tarefa.status === "arquivada", onArquivar: () => void alternarArquivada(), onExcluir: () => setConfirmandoDelete(true), desabilitado: atualizandoStatus || enviandoArquivo },
+          estado: estadoTexto, erro: !!erro, onExportarPdf: exportarPdf,
+          detalhesExtra: recorrencia,
+          acoes: (fechar) => <>
+            <BotaoCopiarCaminho variante="linha" tipo="tarefa" espaco={value.espaco} pasta={value.pasta} titulo={value.titulo} />
+            <button type="button" onClick={() => { fechar(); void duplicar(); }} className="flex min-h-[44px] w-full items-center gap-2 rounded-xl border border-border px-3 text-sm text-text-secondary transition-colors hover:bg-surface-2 hover:text-text-primary"><Copy size={16} />Duplicar tarefa</button>
+          </>,
+          extra: <button type="button" onClick={alternarStatus} disabled={atualizandoStatus} aria-label={tarefa.status === "concluida" ? "Reabrir tarefa" : "Concluir tarefa"} aria-pressed={tarefa.status === "concluida"} className={`${DETAIL_ACTION} text-text-secondary disabled:opacity-40`}>{tarefa.status === "concluida" ? <CheckCircle2 size={20} className="text-success" /> : <Circle size={20} />}</button>,
+        } : undefined} onUploadingChange={setEnviandoArquivo} timePanel={<><div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-text-secondary">Tempo realizado <span className="font-mono-value text-text-primary">{timeEntries.filter((e) => e.tipo === "real").reduce((n, e) => n + e.duracao_min, 0)} min</span></p><button type="button" onClick={() => adicionarTempo("real")} className="min-h-9 rounded-lg border border-success px-3 text-sm text-success disabled:opacity-40">Registrar tempo</button></div>{timeEntries.length > 0 && <div className="overflow-hidden rounded-lg border border-border">{timeEntries.map((entry) => <div key={entry.id} className="flex items-center justify-between gap-3 border-b border-border px-3 py-2 text-sm last:border-0"><span className="text-text-secondary">{new Date(entry.inicio_em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</span><span className={entry.tipo === "planejado" ? "text-steel-300" : "text-success"}>{entry.tipo === "planejado" ? "Planejado" : "Real"} · {entry.duracao_min} min</span></div>)}</div>}</>} titleActions={desktop && (modoFocus && acoesFocus ? createPortal(acoesDoCabecalho, acoesFocus) : <div className="flex shrink-0 items-center gap-2">
         {!modoFocus && <TaskPriority compact value={value.prioridade} onChange={(prioridade) => setValue((anterior) => ({ ...anterior, prioridade }))} />}
         {!modoFocus && !acoesJanela && <BotaoCopiarCaminho variante="icone" tipo="tarefa" espaco={value.espaco} pasta={value.pasta} titulo={value.titulo} />}
         {!modoFocus && <button type="button" onClick={() => alternarSumarioLateral()} aria-pressed={sumarioAberto} aria-label={rotuloSumario} title={rotuloSumario} className="flex min-h-[52px] min-w-[52px] items-center justify-center rounded-xl border border-border text-text-secondary transition-colors hover:bg-surface-2 hover:text-text-primary aria-pressed:bg-surface-2"><ListTree size={17} /></button>}
@@ -252,17 +274,18 @@ export function TaskDetailScreen() {
         <h2 className="text-xs font-semibold uppercase tracking-wide text-text-muted">Prioridade</h2>
         <TaskPriority comRotulos value={value.prioridade} onChange={(prioridade) => setValue((anterior) => ({ ...anterior, prioridade }))} />
       </section> : undefined} />
-      <RecorrenciaTarefa tarefaId={tarefa.id} serie={tarefa.serie ?? null} temData={!!value.data} concluida={tarefa.status === "concluida"} escopo={escopo} onEscopo={setEscopo} onMudou={() => void recarregarSerie()} />
+      {desktop && recorrencia}
     </>}
   </div>;
 
   // Sem cabeçalho no desktop: a barra do editor gruda rente ao topo, sem fresta por onde o texto rolando aparece.
   if (desktop) return <div className="ecos-detail-page min-w-0" style={{ "--ecos-editor-sticky-top": "0px" } as React.CSSProperties}>{modoFocus && acoesEsquerdaFocus && createPortal(<span title={value.pasta ? `Pasta: ${value.pasta}` : "Sem pasta"} className="max-w-[28rem] truncate text-xs text-text-muted">{value.pasta ? value.pasta.split("/").filter(Boolean).join(" › ") : "Sem pasta"}</span>, acoesEsquerdaFocus)}{!modoFocus && acoesJanela && createPortal(<BotaoCopiarCaminho variante="pequeno" tipo="tarefa" espaco={value.espaco} pasta={value.pasta} titulo={value.titulo} />, acoesJanela)}<SubtarefasCorpoContext.Provider value={ctxSubtarefas}>{conteudo}</SubtarefasCorpoContext.Provider></div>;
 
-  return <div className="ecos-detail-page min-w-0"><DetailHeader onBack={() => navigate(-1)} actions={tarefa && <>
-    <BotaoCopiarCaminho variante="rotulo" tipo="tarefa" espaco={value.espaco} pasta={value.pasta} titulo={value.titulo} />
-    <button type="button" onClick={exportarPdf} aria-label="Exportar PDF" title="Exportar PDF" className={`${DETAIL_ACTION} text-text-secondary`}><FileDown size={18} /></button>
-    <button type="button" onClick={() => void duplicar()} aria-label="Duplicar tarefa" title="Duplicar" className={`${DETAIL_ACTION} text-text-secondary`}><Copy size={18} /></button>
-    <button type="button" onClick={() => setConfirmandoDelete(true)} aria-label="Apagar tarefa" title="Apagar" className={`${DETAIL_ACTION} text-error`}><Trash2 size={18} /></button>
-  </>} /><SubtarefasCorpoContext.Provider value={ctxSubtarefas}>{conteudo}</SubtarefasCorpoContext.Provider></div>;
+  return <CabecalhoCapturaContext.Provider value={tarefa ? cabecalho : null}><div className="ecos-detail-page min-w-0">
+    <DetailHeader onBack={() => navigate(-1)} recolher={tituloAtivo}
+      titulo={<div ref={setSlotTitulo} className="min-w-0 pt-1" />}
+      actions={<div ref={setSlotAcoes} className="flex items-center gap-1" />} />
+    <VeuTitulo ativo={tituloAtivo} />
+    <SubtarefasCorpoContext.Provider value={ctxSubtarefas}>{conteudo}</SubtarefasCorpoContext.Provider>
+  </div></CabecalhoCapturaContext.Provider>;
 }

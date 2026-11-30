@@ -7,6 +7,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { ChipTag } from "@/components/common/ChipTag";
 import { Archive, ArchiveRestore, Eye, Hash, Plus, Type, Trash2, CheckCircle2, AlertTriangle, FileX } from "lucide-react";
 import { DetailHeader, DETAIL_ACTION } from "@/components/layout/DetailHeader";
+import { CampoTituloNota, VeuTitulo } from "@/components/layout/TituloNota";
 import { notas, ApiError } from "@/lib/api";
 import { guardarRascunhoNota, lerRascunhoNota, removerRascunhoNota } from "@/lib/offline-store";
 import { cabeNoKeepalive, lerConflito, quedaSuspeita, type NotaNoServidor } from "@/lib/nota-sincronia";
@@ -27,6 +28,10 @@ import { preservandoScroll } from "@/lib/preservar-scroll";
 import { AtalhoTema } from "@/components/editor/AtalhoTema";
 import { OpcoesNota } from "@/components/editor/OpcoesNota";
 import { AttachmentsField } from "@/components/editor/AttachmentsField";
+import { EquipeSelector } from "@/components/editor/EquipeSelector";
+import { NoteOrganizer } from "@/components/editor/NoteOrganizer";
+import { Conexoes } from "@/components/common/Conexoes";
+import { descriptionTags } from "@/lib/task-fields";
 import { useRefreshBus } from "@/lib/refresh-bus";
 import { TituloJanelaContext } from "@/lib/documento-popup";
 import { useIsDesktop } from "@/lib/use-viewport";
@@ -83,6 +88,9 @@ function NoteDetailMobile() {
   useEffect(() => { if (!editando) setModoNota(modoInicialDaNota(id, "leitura")); }, [editando, id]);
   const escolherModoNota = (m: ModoVisualNota) => { setModoNota(m); if (id) lembrarModoDaNota(id, "leitura", m); };
   const [tituloEdit, setTituloEdit] = useState("");
+  /** Título em edição: expande o espaço do título, recolhe os ícones e desfoca o resto. */
+  const [tituloAtivo, setTituloAtivo] = useState(false);
+  useEffect(() => { if (!editando) setTituloAtivo(false); }, [editando]);
   const [corpoEdit, setCorpoEdit] = useState("");
   const [confirmandoDelete, setConfirmandoDelete] = useState(false);
   const [salvando, setSalvando] = useState(false);
@@ -98,6 +106,9 @@ function NoteDetailMobile() {
   const gravacaoRascunho = useRef<Promise<boolean> | null>(null);
   const editouRef = useRef(false);
   const [historicoAberto, setHistoricoAberto] = useState(false);
+  /** O servidor só devolve o caminho do arquivo: a pasta vem dele. */
+  const [pastaNota, setPastaNota] = useState<string | null>(null);
+  useEffect(() => { if (nota) setPastaNota(pastaDoArquivoDeNota(nota.caminho_arquivo ?? "")); }, [nota?.id, nota?.caminho_arquivo]); // eslint-disable-line react-hooks/exhaustive-deps
   // Últimos valores para o `pagehide` (que roda fora do ciclo do React).
   const atualRef = useRef({ editando, tituloEdit, corpoEdit, nota, conflito, semRascunhoLocal });
   atualRef.current = { editando, tituloEdit, corpoEdit, nota, conflito, semRascunhoLocal };
@@ -306,6 +317,31 @@ function NoteDetailMobile() {
     }
   }
 
+  /** Equipe, pasta e tags (Detalhes da Nota). Otimista: muda na hora e desfaz se o servidor recusar. */
+  async function mudarOrganizacao(patch: { pasta?: string | null; tags?: string[]; espaco?: string }) {
+    if (!id || !nota) return;
+    const anterior = nota, pastaAnterior = pastaNota;
+    if (patch.pasta !== undefined) setPastaNota(patch.pasta);
+    setNota((n) => (n ? { ...n, ...(patch.tags ? { tags: patch.tags } : {}), ...(patch.espaco ? { espaco: patch.espaco } : {}) } : n));
+    try {
+      const r = await notas.atualizar(id, {
+        ...(patch.pasta !== undefined ? { pasta: patch.pasta ?? "" } : {}),
+        ...(patch.tags ? { tags: patch.tags } : {}),
+        ...(patch.espaco ? { espaco: patch.espaco } : {}),
+        ...(baseVersaoRef.current !== undefined ? { base_versao: baseVersaoRef.current } : {}),
+      });
+      if (typeof r?.versao === "number") baseVersaoRef.current = r.versao;
+      const atual = await notas.obter(id);
+      baseVersaoRef.current = atual.versao;
+      setNota((n) => (n ? { ...n, caminho_arquivo: atual.caminho_arquivo, tags: atual.tags, espaco: atual.espaco, versao: atual.versao } : n));
+      notificar();
+    } catch (e) {
+      setNota((n) => (n ? { ...n, tags: anterior.tags, espaco: anterior.espaco, caminho_arquivo: anterior.caminho_arquivo } : n));
+      setPastaNota(pastaAnterior);
+      avisar(mensagemDeErro(e, "Não consegui salvar a organização da nota."), "erro");
+    }
+  }
+
   async function marcarRevisado() {
     if (!id || !nota) return;
     const anterior = nota.ultima_revisao_em;
@@ -379,29 +415,40 @@ function NoteDetailMobile() {
     );
   }
 
+  const noTexto = descriptionTags(editando ? corpoEdit : nota.corpo);
+  const detalhesNota = (
+    <>
+      <section aria-label="Organização" className="space-y-3">
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-text-muted">Organização</h3>
+        <EquipeSelector espaco={nota.espaco ?? "pessoal"} onChange={(espaco) => void mudarOrganizacao({ espaco, pasta: null })} disabled={salvando} />
+        <NoteOrganizer espaco={nota.espaco} pasta={pastaNota} onPasta={(pasta) => void mudarOrganizacao({ pasta })} tags={nota.tags.filter((t) => !noTexto.includes(t))} tagsNoTexto={noTexto}
+          onTags={(tags) => void mudarOrganizacao({ tags: [...new Set([...tags, ...noTexto])] })} disabled={salvando} />
+      </section>
+      {editando && <section aria-label="Anexos"><AttachmentsField corpo={corpoEdit} onCorpoChange={setCorpoEdit} tipo="nota" espaco={nota.espaco} itemId={id} onBusyChange={setEnviandoAnexo} disabled={salvando} compact /></section>}
+      {id && <Conexoes tipo="nota" id={id} versao={nota.atualizado_em} compacto />}
+    </>
+  );
+
   return (
     <div className="ecos-detail-page min-w-0">
-      <DetailHeader onBack={() => navigate(-1)}
-        titulo={editando ? <input aria-label="Título da nota" value={tituloEdit} onChange={(e) => setTituloEdit(e.target.value)} placeholder="Título da nota" enterKeyHint="done"
-          className="block w-full min-w-0 truncate border-0 border-b border-transparent bg-transparent py-1 font-display text-xl text-text-primary caret-steel-300 transition-colors [outline:none!important] [box-shadow:none!important] placeholder:text-text-muted focus:border-steel-400" /> : <h1 className="touch-pan-x overflow-x-auto whitespace-nowrap [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden border-b border-transparent py-1 font-display text-xl text-text-primary">{nota.titulo}</h1>}
+      <DetailHeader onBack={() => navigate(-1)} recolher={editando && tituloAtivo}
+        titulo={editando ? <div className="pt-1"><CampoTituloNota value={tituloEdit} onChange={setTituloEdit} ativo={tituloAtivo} aoAtivar={setTituloAtivo} /></div> : <h1 className="touch-pan-x overflow-x-auto whitespace-nowrap [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden border-b border-transparent py-1 pt-1.5 font-display text-xl text-text-primary">{nota.titulo}</h1>}
         actions={<>
         <button type="button" onClick={() => (editando ? void salvar() : entrarEdicao())} aria-label={editando ? "Salvar e voltar para a visualização" : "Editar texto da nota"} title={editando ? "Visualizar" : "Editar texto"} className={`${DETAIL_ACTION} relative text-steel-300`}>
           <Type size={18} aria-hidden className="transition-opacity duration-200 ease-in-out" style={{ opacity: editando ? 0 : 1 }} />
           <Eye size={18} aria-hidden className="absolute transition-opacity duration-200 ease-in-out" style={{ opacity: editando ? 1 : 0 }} />
         </button>
-        <div {...(!editando ? ({ inert: "" } as object) : {})} aria-hidden={!editando} className="overflow-hidden transition-[width,opacity] duration-[250ms] ease-in-out motion-reduce:transition-none" style={{ width: editando ? 40 : 0, opacity: editando ? 1 : 0 }}>
-          <button type="button" onPointerEnter={(e) => { if (e.pointerType !== "touch") setGiraAnexo(true); }} onPointerLeave={() => setGiraAnexo(false)} onPointerCancel={() => setGiraAnexo(false)} onClick={() => { setPulsoAnexo(true); window.setTimeout(() => setPulsoAnexo(false), 220); anexarRef.current?.(); }} aria-label="Anexar arquivo" title="Anexar arquivo (na linha do cursor)" className={`${DETAIL_ACTION} group w-10 px-0 text-text-secondary`}><Plus size={18} aria-hidden className={`transition-transform duration-200 ease-out motion-reduce:transition-none ${giraAnexo ? "rotate-90" : ""} ${pulsoAnexo ? "scale-125" : ""}`} /></button>
+        <div {...(!editando ? ({ inert: "" } as object) : {})} aria-hidden={!editando} className="overflow-hidden transition-[width,opacity] duration-[250ms] ease-in-out motion-reduce:transition-none" style={{ width: editando ? 36 : 0, opacity: editando ? 1 : 0 }}>
+          <button type="button" onPointerEnter={(e) => { if (e.pointerType !== "touch") setGiraAnexo(true); }} onPointerLeave={() => setGiraAnexo(false)} onPointerCancel={() => setGiraAnexo(false)} onClick={() => { setPulsoAnexo(true); window.setTimeout(() => setPulsoAnexo(false), 220); anexarRef.current?.(); }} aria-label="Anexar arquivo" title="Anexar arquivo (na linha do cursor)" className={`${DETAIL_ACTION} group w-9 px-0 text-text-secondary`}><Plus size={18} aria-hidden className={`transition-transform duration-200 ease-out motion-reduce:transition-none ${giraAnexo ? "rotate-90" : ""} ${pulsoAnexo ? "scale-125" : ""}`} /></button>
         </div>
-        <OpcoesNota notaId={id} criadoEm={nota.criado_em} atualizadoEm={nota.atualizado_em} estado={enviandoAnexo ? "Enviando anexo…" : conflito ? "Conflito: escolha uma versão" : quedaPendente ? "Aguardando confirmação" : salvando ? "Salvando…" : editando ? "Editando" : "Salvo"} erro={!!erro} revisada={!!nota.ultima_revisao_em} onRevisar={marcarRevisado} onHistorico={() => setHistoricoAberto(true)} classeBotao={`${DETAIL_ACTION} text-text-secondary`}
-          anexos={editando ? <AttachmentsField corpo={corpoEdit} onCorpoChange={setCorpoEdit} tipo="nota" espaco={nota.espaco} itemId={id} onBusyChange={setEnviandoAnexo} disabled={salvando} compact /> : undefined}
-          acoes={(fechar) => <>
+        <OpcoesNota notaId={id} passos={{ arquivada: !!nota.arquivada, onArquivar: () => void alternarArquivada(), onExcluir: () => setConfirmandoDelete(true), desabilitado: salvando, detalhes: detalhesNota }} criadoEm={nota.criado_em} atualizadoEm={nota.atualizado_em} estado={enviandoAnexo ? "Enviando anexo…" : conflito ? "Conflito: escolha uma versão" : quedaPendente ? "Aguardando confirmação" : salvando ? "Salvando…" : editando ? "Editando" : "Salvo"} erro={!!erro} revisada={!!nota.ultima_revisao_em} onRevisar={marcarRevisado} onHistorico={() => setHistoricoAberto(true)} classeBotao={`${DETAIL_ACTION} text-text-secondary`}
+                    acoes={(fechar) => <>
             {!editando && id && <SeletorVisualizacao modo={modoNota} travado={temTintaLeitura} aoEscolher={escolherModoNota} />}
             <AtalhoTema />
             <BotaoCopiarCaminho variante="linha" tipo="nota" espaco={nota.espaco} pasta={nota.caminho_arquivo ? pastaDoArquivoDeNota(nota.caminho_arquivo) : null} titulo={editando ? tituloEdit : nota.titulo} />
-            <button type="button" disabled={salvando} onClick={() => { fechar(); void alternarArquivada(); }} className="flex min-h-[44px] w-full items-center gap-2 rounded-xl border border-border px-3 text-sm text-text-secondary transition-colors hover:bg-surface-2 hover:text-text-primary disabled:opacity-40">{nota.arquivada ? <ArchiveRestore size={16} /> : <Archive size={16} />}{nota.arquivada ? "Desarquivar nota" : "Arquivar nota"}</button>
-            <button type="button" disabled={salvando} onClick={() => { fechar(); setConfirmandoDelete(true); }} className="flex min-h-[44px] w-full items-center gap-2 rounded-xl border border-error/40 px-3 text-sm text-error transition-colors hover:bg-error/10 disabled:opacity-40"><Trash2 size={16} />Apagar nota</button>
           </>} />
       </>} />
+      {editando && <VeuTitulo ativo={tituloAtivo} />}
       <div className="ecos-detail-content">
 
       {erro && (

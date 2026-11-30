@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { Folder, FolderOpen, Tags } from "lucide-react";
+import { Folder, FolderOpen, Tags, TextCursorInput } from "lucide-react";
+import { Toggle } from "@/components/common/Toggle";
 import { TOM } from "@/components/common/MenuSuspenso";
 import { EditorTagsPadrao } from "@/components/common/EditorTagsPadrao";
 import { pastas } from "@/lib/api";
 import type { ModoTagsPadrao } from "@/lib/tags-pasta";
 import type { PastaNovoItem } from "@/lib/preferencias-aplicativo";
-import { Linha, Segmentado, Seletor } from "./campos-config";
+import { Linha, Segmentado, Seletor, usePreferencias } from "./campos-config";
 
 /** Pasta e tags com que um item novo nasce: as mesmas linhas nas telas Tarefas e Notas. */
 
@@ -64,6 +65,22 @@ export function LinhasPastaETags({ tipo, pasta, aoMudarPasta, pastaFixa, aoMudar
           <EditorTagsPadrao valor={tags} onChange={aoMudarTags} label={`Tags padrão das ${as} novas`} />
         </div>
       )}
+    </>
+  );
+}
+
+/** "Abrir nota/tarefa com título selecionado": ao criar, o cursor já começa no título. Um interruptor para o computador e outro para o celular. */
+export function LinhasTituloNovo({ tipo }: { tipo: "nota" | "tarefa" }) {
+  const [prefs, alterar] = usePreferencias();
+  const item = tipo === "nota" ? "nota" : "tarefa";
+  return (
+    <>
+      <Linha Icone={TextCursorInput} titulo={`Abrir ${item} com título selecionado (computador)`} descricao={`Ao criar uma ${item}, o cursor já começa no título, pronto para escrever.`}>
+        <Toggle checked={prefs.tituloNovoComFocoDesktop} onChange={(tituloNovoComFocoDesktop) => alterar({ tituloNovoComFocoDesktop })} label={`Abrir ${item} com título selecionado no computador`} />
+      </Linha>
+      <Linha Icone={TextCursorInput} titulo={`Abrir ${item} com título selecionado (celular)`} descricao="O mesmo no celular. Ligado, o teclado já abre junto com a criação.">
+        <Toggle checked={prefs.tituloNovoComFocoCelular} onChange={(tituloNovoComFocoCelular) => alterar({ tituloNovoComFocoCelular })} label={`Abrir ${item} com título selecionado no celular`} />
+      </Linha>
     </>
   );
 }

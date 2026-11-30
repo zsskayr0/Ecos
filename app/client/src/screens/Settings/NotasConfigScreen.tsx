@@ -2,7 +2,7 @@ import { FileText, Pencil, PanelRight, ScrollText } from "lucide-react";
 import { Toggle } from "@/components/common/Toggle";
 import { useIsDesktop } from "@/lib/use-viewport";
 import { Cabecalho, Linha, Secao, Segmentado, usePreferencias } from "./campos-config";
-import { LinhasPastaETags } from "./novo-item-config";
+import { LinhasPastaETags, LinhasTituloNovo } from "./novo-item-config";
 
 /** Tudo que é só de notas: como uma nota abre e com o que uma nota nova nasce. */
 export function NotasConfigScreen() {
@@ -14,6 +14,7 @@ export function NotasConfigScreen() {
       <Cabecalho titulo="Notas" />
 
       <Secao titulo="Ao abrir uma nota">
+        <LinhasTituloNovo tipo="nota" />
         <Linha Icone={Pencil} titulo="Abrir notas em edição" descricao="Ao abrir uma nota existente, o texto já fica editável. Desligado, ela abre em visualização e você alterna quando quiser.">
           <Toggle checked={prefs.notaAbreEditando} onChange={(notaAbreEditando) => alterar({ notaAbreEditando })} label="Abrir notas em edição" />
         </Linha>

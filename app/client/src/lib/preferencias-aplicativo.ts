@@ -88,6 +88,10 @@ export interface PreferenciasAplicativo {
   tarefaPrioridade: PrioridadePadrao;
   /** Duração estimada (minutos) que uma tarefa nova já traz. */
   tarefaDuracaoMin: number;
+  /** Nota/tarefa nova já abre com o cursor no título (computador). */
+  tituloNovoComFocoDesktop: boolean;
+  /** O mesmo no celular (onde isso também abre o teclado). */
+  tituloNovoComFocoCelular: boolean;
   /** Notas existentes abrem já em edição (desligado: em visualização). */
   notaAbreEditando: boolean;
   /** No celular, a nota aberta para leitura usa Fluido (texto que reflui) ou Página (folha A4 com zoom). Notas com escrita à mão ficam sempre em Página. */
@@ -195,6 +199,8 @@ export const PADRAO_PREFERENCIAS_APLICATIVO: PreferenciasAplicativo = {
   tarefaDuracaoMin: 5,
   notaAbreEditando: false,
   notaModoLeitura: "fluido",
+  tituloNovoComFocoDesktop: true,
+  tituloNovoComFocoCelular: true,
   notaModoEdicao: "fluido",
   tarefaAbreEditando: true,
   focusPainelRecolhido: true,
