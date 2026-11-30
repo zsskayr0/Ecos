@@ -120,6 +120,8 @@ export interface PreferenciasAplicativo {
   agendaEncaixe: 5 | 10 | 15 | 30 | 60;
   /** Agenda e Timeline mostram as contas a vencer das recorrências do Cofre (as que ainda não viraram lançamento). */
   agendaContasCofre: boolean;
+  /** A aba do dia (celular) mostra, junto da programação, o histórico de atividades do dia (versão expandida da Timeline). */
+  agendaAtividadeNoDia: boolean;
 
   /* Nova tarefa e Nova nota: como o item já nasce */
   /** Data que uma tarefa nova já traz (`hoje` = "date stick"). */
@@ -216,6 +218,7 @@ export const PADRAO_PREFERENCIAS_APLICATIVO: PreferenciasAplicativo = {
   agendaContasCofre: true,
   tarefaNovaData: "nenhuma",
   tarefaNovaHorario: "",
+  agendaAtividadeNoDia: false,
   tarefaNovaPasta: "contexto",
   tarefaNovaPastaFixa: "",
   notaNovaPasta: "contexto",

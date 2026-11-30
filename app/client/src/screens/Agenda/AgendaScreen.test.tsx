@@ -522,12 +522,15 @@ describe("o painel do dia lista os eventos (não só as tarefas)", () => {
     await abrirAgenda({ blocos: [], tarefasDoServidor: [], eventos: eventosDoDia() });
     await screen.findByRole("button", { name: /^Almoço,/ });
     abrirPainel();
-    const secao = await screen.findByRole("region", { name: "Eventos neste dia" });
-    expect(within(secao).getByText("Eventos · 3")).toBeTruthy();
-    expect(within(secao).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Abrir evento Feriado", "Abrir evento Alinhamento", "Abrir evento Almoço"]);
-    expect(secao.textContent).toContain("Dia inteiro");
-    expect(secao.textContent).toContain("10:00 – 11:00 · 1h"); // a ocorrência da série neste dia
-    expect(secao.textContent).toContain("13:00 – 14:00 · 1h · Sala 2");
+    const lista = await screen.findByRole("list", { name: "Timeline do dia" });
+    await waitFor(() => expect(lista.querySelectorAll("[data-item-timeline]")).toHaveLength(3));
+    const linhas = [...lista.querySelectorAll("[data-item-timeline]")].map((li) => li.textContent ?? "");
+    expect(linhas[0]).toContain("Feriado");
+    expect(linhas[0]).toContain("Dia todo");
+    expect(linhas[1]).toContain("Alinhamento"); // a ocorrência da série neste dia
+    expect(linhas[1]).toContain("10:00");
+    expect(linhas[2]).toContain("Almoço");
+    expect(linhas[2]).toContain("13:00");
     expect(screen.queryByText(/Nada agendado/)).toBeNull();
   });
 
@@ -546,8 +549,8 @@ describe("o painel do dia lista os eventos (não só as tarefas)", () => {
     await abrirAgenda({ blocos: [], tarefasDoServidor: [], eventos: [] });
     await screen.findByLabelText("Encaixe ao arrastar");
     abrirPainel();
-    expect(await screen.findByText(/Nada agendado|Dia livre/)).toBeTruthy();
-    expect(screen.queryByRole("region", { name: "Eventos neste dia" })).toBeNull();
+    expect(await screen.findByText(/Nada (programado|registrado) neste dia/)).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Timeline do dia" })).toBeNull();
   });
 });
 
@@ -574,35 +577,26 @@ describe("o popup do dia só abre pelo NÚMERO", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: /Tarefas de/ })).toBeNull());
   });
 
-  it("mês (celular): clicar na célula não abre; o número dentro dela abre", async () => {
+  it("mês (celular): tocar no dia abre a folha do dia", async () => {
     telaLarga(false);
     await abrirAgenda({ modo: "mes", blocos: [] });
-    const celula = await waitFor(() => { const c = document.querySelector<HTMLElement>("[data-dia-mes='2026-09-15']"); expect(c).toBeTruthy(); return c!; });
-    fireEvent.click(celula);
-    expect(screen.queryByRole("dialog", { name: /Tarefas de/ })).toBeNull();
-    fireEvent.click(within(celula).getByRole("button", { name: /Ver tarefas de .*15 de setembro/ }));
+    const dia = await waitFor(() => { const c = document.querySelector<HTMLElement>("[data-dia-mes='2026-09-15']"); expect(c).toBeTruthy(); return c!; });
+    fireEvent.click(dia);
     expect(await screen.findByRole("dialog", { name: /Tarefas de/ })).toBeTruthy();
   });
 
   it("mês (desktop): o número fica no topo, pequeno, no canto da célula", async () => {
+    telaLarga(true);
     await abrirAgenda({ modo: "mes", blocos: [] });
     const celula = await waitFor(() => { const c = document.querySelector<HTMLElement>("[data-dia-mes='2026-09-15']"); expect(c).toBeTruthy(); return c!; });
     const numero = within(celula).getByRole("button", { name: /Ver tarefas de/ });
     expect(celula.firstElementChild).toBe(numero);
-    expect(numero.className).not.toMatch(/mx-auto/);
-  });
-
-  it("mês (celular): o número fica no topo e no meio da célula", async () => {
-    telaLarga(false);
-    await abrirAgenda({ modo: "mes", blocos: [] });
-    const celula = await waitFor(() => { const c = document.querySelector<HTMLElement>("[data-dia-mes='2026-09-15']"); expect(c).toBeTruthy(); return c!; });
-    const numero = within(celula).getByRole("button", { name: /Ver tarefas de/ });
-    expect(celula.firstElementChild).toBe(numero); // primeiro filho = em cima
-    expect(numero.className).toMatch(/\bmx-auto\b/); // centralizado na horizontal
+    expect(numero.className).not.toMatch(/mx-auto/);
   });
 
   it("mês: soltar uma tarefa numa célula aloca o tempo dela às 09:00 daquele dia", async () => {
     criarBloco.mockResolvedValue({ id: "novo" });
+    telaLarga(true);
     await abrirAgenda({ modo: "mes", blocos: [] });
     const celula = await waitFor(() => { const c = document.querySelector<HTMLElement>("[data-dia-mes='2026-09-15']"); expect(c).toBeTruthy(); return c!; });
     const original = document.elementsFromPoint;
@@ -727,7 +721,7 @@ describe("preferências: início do dia e prazos (refletem sem recarregar)", () 
       expect(marcasDePrazo()).toHaveLength(0);
       fireEvent.click(document.querySelector("[data-cabecalho-dia='2026-09-22'] button")!);
       const popup = await screen.findByRole("dialog", { name: /Tarefas de/ });
-      expect(await within(popup).findByText("Entregar o relatório")).toBeTruthy();
+      expect((await within(popup).findAllByText("Entregar o relatório")).length).toBeGreaterThan(0);
     });
 
     it("desligado, a tarefa continua sendo buscada normalmente (as listas não dependem da preferência)", async () => {

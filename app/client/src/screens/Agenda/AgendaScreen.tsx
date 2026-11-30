@@ -35,6 +35,8 @@ import { avisarComDesfazer } from "@/lib/desfazer";
 import { iniciarArrasteMes, lerArrasteMes, temArrasteMes, type ItemArrastadoMes } from "@/lib/arraste-mes";
 import { TimelineScreen } from "../Timeline/TimelineScreen";
 import { BarraLateralAgenda } from "./BarraLateralAgenda";
+import { MesCelular } from "./MesCelular";
+import { TimelineDoDia } from "../Timeline/TimelineDoDia";
 import { TIPOS_AGENDA, gravarFiltrosAgenda, lerFiltrosAgenda, tipoDoItem, type FiltrosAgenda, type TipoAgenda } from "@/lib/filtros-agenda";
 import { Activity } from "lucide-react";
 import { PopoverAncorado, quandoDoItem, type ResumoPopover } from "@/components/common/PopoverAncorado";
@@ -719,7 +721,7 @@ export function AgendaScreen() {
 
   return (
     <div ref={agendaRef} className={`relative flex min-h-0 flex-col ${desktop ? "h-full px-4 pt-1 pb-4" : "h-[calc(100dvh-13rem-var(--ecos-safe-top)-var(--ecos-safe-bottom))] min-h-[30rem] px-3 pt-1"}`}>
-      <div ref={areaRef} className="flex min-h-0 flex-1 flex-col overflow-hidden" onTouchStart={iniciarGestoPeriodo} onTouchMove={acompanharGestoPeriodo} onTouchEnd={concluirGestoPeriodo} onTouchCancel={() => { toquePeriodo.current = null; }}>
+      <div ref={areaRef} style={!desktop && modo === "mes" ? { touchAction: "pan-y pinch-zoom", overscrollBehaviorX: "none" } : undefined} className="flex min-h-0 flex-1 flex-col overflow-hidden" onTouchStart={iniciarGestoPeriodo} onTouchMove={acompanharGestoPeriodo} onTouchEnd={concluirGestoPeriodo} onTouchCancel={() => { toquePeriodo.current = null; }}>
       {(modo === "mes" || tempoHibrido) && (
         <div ref={areaDividida} style={hibrida && tamanhoMes ? { gridTemplateColumns: mesComTimeline ? `${tamanhoMes.timeline}px ${tamanhoMes.largura}px${tamanhoMes.lateral ? " 16rem" : ""}` : `minmax(17rem,24rem) minmax(0,1fr)${tamanhoMes.lateral ? " 16rem" : ""}` } : undefined} className={hibrida ? "grid min-h-0 flex-1 grid-cols-[minmax(17rem,1fr)_auto] grid-rows-[auto_minmax(0,1fr)] justify-center gap-x-4" : "contents"}>
         {/* Uma barra só para as duas colunas: o mês, a navegação e o que mostrar valem para a Timeline e para a grade. */}
@@ -734,7 +736,7 @@ export function AgendaScreen() {
           </div>
         </header>}
         {modo === "mes" && <div ref={colunaMes} style={mesComTimeline && tamanhoMes ? { width: tamanhoMes.largura, height: tamanhoMes.altura, gridColumn: 2, gridRow: 2 } : undefined} className={mesComTimeline ? "col-start-2 row-start-2 flex min-h-0 min-w-0 flex-col self-start" : "contents"}>
-        <VisaoMes filtros={mesComTimeline ? filtros : undefined} semCabecalho={mesComTimeline} onMoverParaDia={mesComTimeline ? (a, dia) => { void moverParaDia(a, dia); } : undefined} onAbrirItem={abrirItemAgenda} modo={modo} onMudarModo={setModo} onHoje={irParaHoje} onNavegar={navegarPeriodo} onAbrirEvento={() => setCriadorEventoAberto(true)} diaAtual={diaAtual} hoje={hoje} itens={itensDoPeriodo} eventos={eventosLocais} concluidas={concluidasNoDia} onSelecionar={selecionarDia} marcado={diaMarcado} aoMarcar={(d) => { setDiaPopup(d); setDiaMarcado(d); }} aoHojeRecolhido={() => { setDiaAtual(hoje); setDiaPopup(hoje); setDiaMarcado(hoje); }} renderDia={renderResumoDoDia} onAlocarTarefa={alocarNoDia} mostrarPrazos={mostrarPrazos} onAlocar={() => setAlocarAberto(true)} />
+        {!desktop ? <MesCelular titulo={nomeDoMes(diaAtual)} acoes={<AcoesAgenda semSetas modo={modo} onMudarModo={setModo} onHoje={irParaHoje} onNavegar={navegarPeriodo} onAbrirEvento={() => setCriadorEventoAberto(true)} onAlocar={() => setAlocarAberto(true)} />} diaAtual={diaAtual} hoje={hoje} itens={itensDoPeriodo} eventos={eventosLocais} concluidas={concluidasNoDia} mostrarPrazos={mostrarPrazos} marcado={tarefasAbertas ? diaFoco : null} onAbrirDia={(d) => selecionarDia(d)} /> : <VisaoMes filtros={mesComTimeline ? filtros : undefined} semCabecalho={mesComTimeline} onMoverParaDia={mesComTimeline ? (a, dia) => { void moverParaDia(a, dia); } : undefined} onAbrirItem={abrirItemAgenda} modo={modo} onMudarModo={setModo} onHoje={irParaHoje} onNavegar={navegarPeriodo} onAbrirEvento={() => setCriadorEventoAberto(true)} diaAtual={diaAtual} hoje={hoje} itens={itensDoPeriodo} eventos={eventosLocais} concluidas={concluidasNoDia} onSelecionar={selecionarDia} marcado={diaMarcado} aoMarcar={(d) => { setDiaPopup(d); setDiaMarcado(d); }} aoHojeRecolhido={() => { setDiaAtual(hoje); setDiaPopup(hoje); setDiaMarcado(hoje); }} renderDia={renderResumoDoDia} onAlocarTarefa={alocarNoDia} mostrarPrazos={mostrarPrazos} onAlocar={() => setAlocarAberto(true)} />}
         </div>}
         {tempoHibrido && <div style={{ gridColumn: 2, gridRow: 2 }} className="flex min-h-0 min-w-0 flex-col">
           <VisaoTempo semCabecalho concluidas={concluidasNoDia} pedidoAgora={pedidoAgora} modo={modo} onMudarModo={setModo} onHoje={irParaHoje} onNavegar={navegarPeriodo} onAbrirEvento={() => setCriadorEventoAberto(true)} diaAtual={diaAtual} hoje={hoje} onSelecionar={selecionarDia} eventos={eventosLocais} tarefas={itensDoPeriodo} blocos={blocosDeTempo} inicioMin={inicioMin} mostrarPrazos={mostrarPrazos} onRemoverItem={removerBloco} onAlocarTarefa={alocarTarefa} onCriarNoHorario={criarTarefaNoHorario} onAbrirTarefaCriada={(id) => abrirDocumento(`/tarefa/${id}`)} onAbrirCriacaoCompleta={() => abrirCaptura("tarefa")} onAlocar={() => setAlocarAberto(true)} encaixe={encaixe} onMudarEncaixe={setEncaixe} onMoverItem={moverItem} onAbrirItem={abrirItemAgenda} />
@@ -753,7 +755,7 @@ export function AgendaScreen() {
           dias={diasDaQuinzena}
           hoje={paraISO(hoje)}
           rotulo={`${meioDiaLocal(inicioQuinzena).toLocaleDateString("pt-BR", { day: "2-digit", month: "short" })} – ${meioDiaLocal(diasDaQuinzena[13]).toLocaleDateString("pt-BR", { day: "2-digit", month: "short", year: "numeric" })}`}
-          acoes={<AcoesAgenda modo={modo} onMudarModo={setModo} onHoje={irParaHoje} onNavegar={navegarPeriodo} onAbrirEvento={() => setCriadorEventoAberto(true)} onAlocar={() => setAlocarAberto(true)} />}
+          acoes={<AcoesAgenda semSetas modo={modo} onMudarModo={setModo} onHoje={irParaHoje} onNavegar={navegarPeriodo} onAbrirEvento={() => setCriadorEventoAberto(true)} onAlocar={() => setAlocarAberto(true)} />}
           tarefas={tarefasDoPlano}
           capacidades={capacidadesSemana}
           onAbrirTarefa={(t, e) => abrirDocumento(`/tarefa/${t.id}`, e.type === "click" ? (e as MouseEvent<HTMLElement>) : undefined)}
@@ -799,10 +801,10 @@ function RelogioAnimado() {
   );
 }
 
-function AcoesAgenda({ modo, onMudarModo, onHoje, onNavegar = () => {}, onAbrirEvento = () => {}, onAlocar }: { modo: ModoAgenda; onMudarModo: (modo: ModoAgenda) => void; onHoje: (alvo: HTMLElement) => void; onNavegar?: (direcao: number) => void; onAbrirEvento?: () => void; onAlocar?: () => void }) {
+function AcoesAgenda({ modo, onMudarModo, onHoje, onNavegar = () => {}, onAbrirEvento = () => {}, onAlocar, semSetas = false }: { semSetas?: boolean; modo: ModoAgenda; onMudarModo: (modo: ModoAgenda) => void; onHoje: (alvo: HTMLElement) => void; onNavegar?: (direcao: number) => void; onAbrirEvento?: () => void; onAlocar?: () => void }) {
   const atual = PERIODOS.find((periodo) => periodo.valor === modo);
   const Icone = atual?.icone ?? CalendarDays;
-  return <div className="flex flex-wrap items-center gap-1.5 sm:gap-2"><button onClick={() => onNavegar(-1)} className="group flex h-9 w-8 items-center justify-center rounded-lg border sm:w-9 border-border bg-surface-1 text-text-muted transition-all hover:bg-surface-2 hover:text-text-primary active:scale-95" aria-label="Período anterior"><ChevronLeft size={18} className="transition-transform duration-300 ease-out group-hover:-translate-x-1 group-active:-translate-x-2.5 group-active:duration-500" /></button><MenuSuspenso ariaLabel="Escolher período da agenda" valor={modo} opcoes={PERIODOS} onChange={onMudarModo} corAtiva={atual?.cor ?? TOM.aco} classeGatilho="group flex h-9 items-center gap-2 rounded-lg border border-border bg-surface-1 px-2.5 text-sm font-medium text-text-secondary transition-all sm:px-3 hover:bg-surface-2 hover:text-text-primary active:scale-95" gatilho={() => <><Icone size={16} className="transition-transform duration-300 ease-out group-hover:-rotate-12 group-hover:scale-125 group-active:rotate-[360deg] group-active:scale-90 group-active:duration-700" /><span>{atual?.rotulo}</span></>} /><button onClick={() => onNavegar(1)} className="group flex h-9 w-8 items-center justify-center rounded-lg border sm:w-9 border-border bg-surface-1 text-text-muted transition-all hover:bg-surface-2 hover:text-text-primary active:scale-95" aria-label="Próximo período"><ChevronRight size={18} className="transition-transform duration-300 ease-out group-hover:translate-x-1 group-active:translate-x-2.5 group-active:duration-500" /></button><button onClick={(e) => onHoje(e.currentTarget)} className="rounded-lg border border-border bg-surface-1 px-2.5 py-2 text-sm font-medium text-text-secondary transition-colors hover:bg-surface-2 hover:text-text-primary sm:px-3">Hoje</button><button onClick={onAbrirEvento} className="group flex h-9 items-center gap-1.5 rounded-lg border border-border bg-surface-1 px-3 text-sm font-medium text-text-secondary transition-all hover:bg-surface-2 hover:text-text-primary active:scale-95"><Plus size={16} className="transition-transform duration-500 ease-out group-hover:rotate-90 group-active:rotate-[450deg] group-active:duration-700" /><span className="hidden sm:inline">Evento</span><span className="sr-only sm:hidden">Novo evento</span></button>{onAlocar && <button onClick={onAlocar} className="group flex h-9 items-center gap-1.5 rounded-lg border border-border bg-surface-1 px-3 text-sm font-medium text-text-secondary transition-all hover:bg-surface-2 hover:text-text-primary active:scale-95"><RelogioAnimado /><span className="hidden sm:inline">Alocar tempo</span><span className="sr-only sm:hidden">Alocar tempo</span></button>}</div>;
+  return <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">{!semSetas && <button onClick={() => onNavegar(-1)} className="group flex h-9 w-8 items-center justify-center rounded-lg border sm:w-9 border-border bg-surface-1 text-text-muted transition-all hover:bg-surface-2 hover:text-text-primary active:scale-95" aria-label="Período anterior"><ChevronLeft size={18} className="transition-transform duration-300 ease-out group-hover:-translate-x-1 group-active:-translate-x-2.5 group-active:duration-500" /></button>}<MenuSuspenso ariaLabel="Escolher período da agenda" valor={modo} opcoes={PERIODOS} onChange={onMudarModo} corAtiva={atual?.cor ?? TOM.aco} classeGatilho="group flex h-9 items-center gap-2 rounded-lg border border-border bg-surface-1 px-2.5 text-sm font-medium text-text-secondary transition-all sm:px-3 hover:bg-surface-2 hover:text-text-primary active:scale-95" gatilho={() => <><Icone size={16} className="transition-transform duration-300 ease-out group-hover:-rotate-12 group-hover:scale-125 group-active:rotate-[360deg] group-active:scale-90 group-active:duration-700" /><span>{atual?.rotulo}</span></>} />{!semSetas && <button onClick={() => onNavegar(1)} className="group flex h-9 w-8 items-center justify-center rounded-lg border sm:w-9 border-border bg-surface-1 text-text-muted transition-all hover:bg-surface-2 hover:text-text-primary active:scale-95" aria-label="Próximo período"><ChevronRight size={18} className="transition-transform duration-300 ease-out group-hover:translate-x-1 group-active:translate-x-2.5 group-active:duration-500" /></button>}<button onClick={(e) => onHoje(e.currentTarget)} className="rounded-lg border border-border bg-surface-1 px-2.5 py-2 text-sm font-medium text-text-secondary transition-colors hover:bg-surface-2 hover:text-text-primary sm:px-3">Hoje</button><button onClick={onAbrirEvento} className="group flex h-9 items-center gap-1.5 rounded-lg border border-border bg-surface-1 px-3 text-sm font-medium text-text-secondary transition-all hover:bg-surface-2 hover:text-text-primary active:scale-95"><Plus size={16} className="transition-transform duration-500 ease-out group-hover:rotate-90 group-active:rotate-[450deg] group-active:duration-700" /><span className="hidden sm:inline">Evento</span><span className="sr-only sm:hidden">Novo evento</span></button>{onAlocar && <button onClick={onAlocar} className="group flex h-9 items-center gap-1.5 rounded-lg border border-border bg-surface-1 px-3 text-sm font-medium text-text-secondary transition-all hover:bg-surface-2 hover:text-text-primary active:scale-95"><RelogioAnimado /><span className="hidden sm:inline">Alocar tempo</span><span className="sr-only sm:hidden">Alocar tempo</span></button>}</div>;
 }
 
 /**
@@ -1113,17 +1115,19 @@ function ConcluidasDoDia({ tarefas, abrirDocumento }: { tarefas: TarefaResumo[];
 }
 
 function CorpoDoDia({ visao, visaoDia, semRotina, erro, capacidade, pendentes, onAjustarRotina, blocos, dia, concluidasDoDia, abrirDocumento, eventosDoDia, onAbrirEvento }: { eventosDoDia: EventoLocal[]; onAbrirEvento: (e: EventoLocal) => void; visao: "feed" | "dia"; visaoDia: import("react").ReactNode; semRotina: boolean; erro: string | null; capacidade: Capacidade | null; pendentes: number; onAjustarRotina: () => void; blocos: TarefaResumo[] | null; dia: Date; concluidasDoDia: TarefaResumo[]; abrirDocumento: AbrirDocumento }) {
+  const desktopCorpo = useIsDesktop();
   if (visao === "dia") return <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{visaoDia}</div>;
-  return <div className="min-h-0 flex-1 overflow-y-auto p-5">
+  return <div className="min-h-0 flex-1 overflow-y-auto p-5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
 
           {semRotina && <button onClick={onAjustarRotina} className="mb-4 flex w-full items-start gap-3 rounded-xl border border-steel-400/40 bg-steel-700/15 p-3 text-left text-sm text-text-primary"><CalendarClock size={18} className="shrink-0 text-steel-300" />Você ainda não contou sobre a sua rotina. <span className="font-semibold text-steel-300">Ajustar rotina</span></button>}
           {erro && <div className="mb-4 flex gap-2 rounded-xl border border-error/40 bg-error/10 p-3 text-sm text-error"><AlertTriangle size={16} className="shrink-0" />{erro}</div>}
           {capacidade?.estourado && <div className="mb-4 flex gap-3 rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm text-text-primary"><AlertTriangle size={18} className="shrink-0 text-warning" /><p>{pendentes} {pendentes === 1 ? "tarefa soma" : "tarefas somam"} {formatDuracao(capacidade.consumido_tarefas_min)}, mas o dia só tem {formatDuracao(capacidade.disponivel_producao_total_min !== undefined ? Math.max(0, capacidade.disponivel_producao_total_min - capacidade.consumido_eventos_externos_min) : capacidade.consumido_tarefas_min)} de produção disponível.</p></div>}
+          {desktopCorpo ? <>
           <EventosDoDia eventos={eventosDoDia.filter((e) => !doCofre(e))} onAbrir={onAbrirEvento} />
           <ListaDeTarefas blocos={blocos} abrirDocumento={abrirDocumento} dia={paraISO(dia)} concluidas={concluidasDoDia.length} temEventos={eventosDoDia.length > 0} />
           <ConcluidasDoDia tarefas={concluidasDoDia} abrirDocumento={abrirDocumento} />
           <EventosDoDia lancamentos eventos={eventosDoDia.filter((e) => doCofre(e))} onAbrir={onAbrirEvento} />
-        
+          </> : <TimelineDoDia dia={paraISO(dia)} eventos={eventosDoDia} concluidas={concluidasDoDia} onAbrirEvento={onAbrirEvento} />}
   </div>;
 }
 
@@ -1133,8 +1137,16 @@ const PONTOS_FOLHA = [0.55, 0.92];
 
 /** O popup do dia no celular: uma folha que sobe da base, com a mesma lista (ou a grade do dia) da janela do desktop,
  * que também pode ser arrastada para cima/baixo e maximizada no resumo completo do dia (as abas Resumo, Eventos, Tarefas...). */
-function FolhaDoDia({ dia, blocos, concluidasDoDia, capacidade, semRotina, erro, pendentes, onFechar, onAjustarRotina, abrirDocumento, visaoDia, eventosDoDia, onAbrirEvento }: { eventosDoDia: EventoLocal[]; onAbrirEvento: (e: EventoLocal, manterAberto?: boolean) => void; visaoDia: import("react").ReactNode; dia: Date; blocos: TarefaResumo[] | null; concluidasDoDia: TarefaResumo[]; capacidade: Capacidade | null; semRotina: boolean; erro: string | null; pendentes: number; onFechar: () => void; onAjustarRotina: () => void; abrirDocumento: AbrirDocumento }) {
+function FolhaDoDia({ dia, blocos, concluidasDoDia, capacidade, semRotina, erro, pendentes, onFechar: fecharAgora, onAjustarRotina, abrirDocumento, visaoDia, eventosDoDia, onAbrirEvento }: { eventosDoDia: EventoLocal[]; onAbrirEvento: (e: EventoLocal, manterAberto?: boolean) => void; visaoDia: import("react").ReactNode; dia: Date; blocos: TarefaResumo[] | null; concluidasDoDia: TarefaResumo[]; capacidade: Capacidade | null; semRotina: boolean; erro: string | null; pendentes: number; onFechar: () => void; onAjustarRotina: () => void; abrirDocumento: AbrirDocumento }) {
+  // Sair também anima: a folha desce e o fundo some antes de a tela ser desmontada.
+  const [saindo, setSaindo] = useState(false);
+  const alturaSaida = useRef<number | null>(null);
+  const onFechar = () => { if (saindo) return; alturaSaida.current = arrasto?.altura ?? alturaDoPonto(fracao); setSaindo(true); window.setTimeout(fecharAgora, 240); };
+
   const titulo = dia.toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "long" });
+  // Título curto e sem cortar: "Qui, 12 de nov."; o ano só aparece (pequeno, embaixo) quando não é o atual.
+  const tituloCurto = `${dia.toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", "")}, ${dia.getDate()} de ${dia.toLocaleDateString("pt-BR", { month: "short" }).replace(".", "")}.`;
+  const anoOutro = dia.getFullYear() !== new Date().getFullYear() ? dia.getFullYear() : null;
   const [visao, setVisao] = useState<"feed" | "dia">("feed");
   const [maximizado, setMaximizado] = useState(false);
   const [telaCheia, setTelaCheia] = useState(false);
@@ -1146,8 +1158,7 @@ function FolhaDoDia({ dia, blocos, concluidasDoDia, capacidade, semRotina, erro,
   const fracao = visao === "dia" ? PONTOS_FOLHA[1] : ponto;
 
   function aoPressionar(e: import("react").PointerEvent<HTMLElement>) {
-    if ((e.target as HTMLElement).closest("button")) return;
-    e.currentTarget.setPointerCapture?.(e.pointerId);
+    // A faixa toda arrasta, botões incluídos: o ponteiro só é capturado ao mover, então um toque simples ainda aciona o botão.
     gesto.current = { id: e.pointerId, y0: e.clientY, h0: alturaDoPonto(fracao), t0: performance.now(), moveu: false };
   }
   function aoMover(e: import("react").PointerEvent<HTMLElement>) {
@@ -1155,6 +1166,7 @@ function FolhaDoDia({ dia, blocos, concluidasDoDia, capacidade, semRotina, erro,
     if (!g || g.id !== e.pointerId) return;
     const dy = e.clientY - g.y0;
     if (!g.moveu && Math.abs(dy) < 4) return;
+    if (!g.moveu) e.currentTarget.setPointerCapture?.(e.pointerId);
     g.moveu = true;
     setArrasto({ altura: Math.min(alturaDoPonto(PONTOS_FOLHA[1]), Math.max(120, g.h0 - dy)) });
   }
@@ -1181,11 +1193,11 @@ function FolhaDoDia({ dia, blocos, concluidasDoDia, capacidade, semRotina, erro,
   if (maximizado) return <DiaMaximizado dia={dia} hoje={paraISO(dia) === paraISO(new Date())} eventosDoDia={eventosDoDia} tarefasDoDia={blocos} concluidasDoDia={concluidasDoDia} capacidade={capacidade} semRotina={semRotina} onAjustarRotina={onAjustarRotina} onAbrirEvento={(e) => onAbrirEvento(e, true)} abrirDocumento={abrirDocumento} onFechar={() => { setMaximizado(false); onFechar(); }} />;
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-end bg-black/50" onClick={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
-      <section role="dialog" aria-modal="true" aria-label={`Tarefas de ${titulo}`} style={{ height: altura, transition: arrasto ? "none" : "height 220ms cubic-bezier(0.22, 1, 0.36, 1)" }} className="ecos-fade-in flex w-full flex-col overflow-hidden rounded-t-2xl border-t border-border bg-base pb-[var(--ecos-safe-bottom)] shadow-nav">
-        <div {...alca} className="shrink-0 cursor-grab">
-          <div aria-hidden className="mx-auto mt-2 h-1 w-10 rounded-full bg-border" />
-          <header className="flex items-center justify-between border-b border-border px-4 py-2"><div className="min-w-0"><p className="text-[11px] font-medium uppercase tracking-wide text-text-muted">Agenda</p><h2 className="truncate font-display text-base capitalize text-text-primary">{titulo}</h2></div><div className="flex gap-1"><button type="button" onClick={() => setVisao((v) => (v === "feed" ? "dia" : "feed"))} aria-label={visao === "feed" ? "Ver o dia por horários" : "Ver lista de tarefas"} className={`flex h-10 w-10 items-center justify-center rounded-lg ${visao === "dia" ? "bg-steel-700 text-on-steel" : "text-text-muted active:bg-surface-2"}`}>{visao === "feed" ? <Clock size={17} /> : <ListChecks size={17} />}</button><button type="button" onClick={() => (visao === "dia" ? setTelaCheia(true) : setMaximizado(true))} aria-label={visao === "dia" ? "Ampliar os horários do dia" : "Maximizar o dia"} className="flex h-10 w-10 items-center justify-center rounded-lg text-text-muted active:bg-surface-2"><Maximize2 size={17} /></button><button type="button" onClick={onFechar} aria-label="Fechar tarefas" className="flex h-10 w-10 items-center justify-center rounded-lg text-text-muted active:bg-surface-2"><X size={19} /></button></div></header>
+    <div className={`fixed inset-0 z-[70] flex items-end ${!saindo && (arrasto?.altura ?? alturaDoPonto(fracao)) > window.innerHeight * 0.75 ? "bg-black/55 backdrop-blur-md" : "bg-black/50"}`} onClick={(e) => { if (e.target === e.currentTarget) onFechar(); }} style={{ opacity: saindo ? 0 : 1, transition: "opacity 240ms ease-out" }}>
+      <section role="dialog" aria-modal="true" aria-label={`Tarefas de ${titulo}`} style={{ height: saindo && alturaSaida.current ? alturaSaida.current : altura, transform: saindo ? "translateY(100%)" : undefined, transition: saindo ? "transform 240ms cubic-bezier(0.4, 0, 1, 1)" : arrasto ? "none" : "height 220ms cubic-bezier(0.22, 1, 0.36, 1)" }} className="ecos-fade-in flex w-full flex-col overflow-hidden rounded-t-2xl border-t border-border bg-base pb-[var(--ecos-safe-bottom)] shadow-nav">
+        <div {...alca} className="relative z-10 shrink-0 cursor-grab bg-base">
+          <div aria-hidden className="mx-auto mt-1.5 h-1 w-10 rounded-full bg-border" />
+          <header className="flex items-center justify-between px-4 py-0.5"><div className="min-w-0"><h2 className="font-display text-base leading-tight text-text-primary first-letter:uppercase">{tituloCurto}</h2>{anoOutro && <p className="text-[11px] leading-none text-text-muted">{anoOutro}</p>}</div><div className="flex gap-1"><button type="button" onClick={() => setVisao((v) => (v === "feed" ? "dia" : "feed"))} aria-label={visao === "feed" ? "Ver o dia por horários" : "Ver lista de tarefas"} className={`flex h-9 w-9 items-center justify-center rounded-lg ${visao === "dia" ? "bg-steel-700 text-on-steel" : "text-text-muted active:bg-surface-2"}`}>{visao === "feed" ? <Clock size={17} /> : <ListChecks size={17} />}</button><button type="button" onClick={() => (visao === "dia" ? setTelaCheia(true) : setMaximizado(true))} aria-label={visao === "dia" ? "Ampliar os horários do dia" : "Maximizar o dia"} className="flex h-9 w-9 items-center justify-center rounded-lg text-text-muted active:bg-surface-2"><Maximize2 size={17} /></button><button type="button" onClick={onFechar} aria-label="Fechar tarefas" className="flex h-9 w-9 items-center justify-center rounded-lg text-text-muted active:bg-surface-2"><X size={19} /></button></div></header><div aria-hidden className="pointer-events-none absolute inset-x-0 top-full h-7 bg-gradient-to-b from-base via-base/70 to-transparent" />
         </div>
         <CorpoDoDia eventosDoDia={eventosDoDia} onAbrirEvento={onAbrirEvento} visao={visao} visaoDia={visaoDia} semRotina={semRotina} erro={erro} capacidade={capacidade} pendentes={pendentes} onAjustarRotina={onAjustarRotina} blocos={blocos} dia={dia} concluidasDoDia={concluidasDoDia} abrirDocumento={abrirDocumento} />
       </section>

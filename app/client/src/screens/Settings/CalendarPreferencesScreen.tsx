@@ -25,6 +25,9 @@ export function CalendarPreferencesScreen() {
         <Linha Icone={Wallet} titulo="Mostrar contas do Cofre" descricao="Põe na Agenda e na Timeline as contas a vencer das recorrências do Cofre pessoal. Com o Cofre trancado elas não aparecem.">
           <Toggle checked={prefs.agendaContasCofre} onChange={(agendaContasCofre) => alterar({ agendaContasCofre })} label="Mostrar contas do Cofre" />
         </Linha>
+        <Linha Icone={CalendarClock} titulo="Histórico de atividades na aba do dia" descricao="Na aba que abre ao tocar num dia, mostra também o que você fez nele (notas e tarefas criadas, editadas e concluídas), como na Timeline expandida.">
+          <Toggle checked={prefs.agendaAtividadeNoDia} onChange={(agendaAtividadeNoDia) => alterar({ agendaAtividadeNoDia })} label="Histórico de atividades na aba do dia" />
+        </Linha>
         <Linha Icone={Ruler} titulo="Encaixe inicial" descricao="Passo ao arrastar e redimensionar blocos. Dá para trocar a qualquer momento na própria Agenda.">
           <Seletor valor={String(prefs.agendaEncaixe)} opcoes={ENCAIXES} onChange={(v) => alterar({ agendaEncaixe: Number(v) as typeof prefs.agendaEncaixe })} label="Encaixe inicial da Agenda" />
         </Linha>

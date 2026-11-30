@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TarefaResumo } from "@/lib/api";
@@ -99,25 +99,25 @@ describe("texto do dia vazio no popup", () => {
     vi.mocked(tarefas.capacidade).mockResolvedValue({ data: dia, total_dia_min: 0, consumido_rotina_min: 0, consumido_eventos_externos_min: 0, consumido_tarefas_min: 0, disponivel_producao_min: 0, tempo_livre_min: 0, estourado: false });
     render(<MemoryRouter><AppUIProvider><RefreshProvider><AgendaScreen /></RefreshProvider></AppUIProvider></MemoryRouter>);
     await waitFor(() => expect(document.querySelector("[data-dia-mes]")).toBeTruthy());
-    fireEvent.click(document.querySelector(`[data-dia-mes="${dia}"] button`)!);
+    fireEvent.click(document.querySelector(`[data-dia-mes="${dia}"]`)!);
     await screen.findByRole("dialog");
   }
 
   it("dia passado com conclusões: sem 'Dia livre'; mostra a lista com a contagem", async () => {
     await abrirPopup("2026-09-19", [concluida("a", "Pagar boleto", "2026-09-19T12:05:00Z"), concluida("b", "Revisar PR", "2026-09-19T15:00:00Z")]);
-    await screen.findByText(/Concluídas neste dia · 2/);
-    expect(screen.queryByText("Dia livre.")).toBeNull();
+    const d = within(await screen.findByRole("dialog")); expect((await d.findAllByText("Pagar boleto")).length).toBeGreaterThan(0); expect(d.getAllByText("Revisar PR").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Nada (programado|registrado) neste dia/)).toBeNull();
     expect(screen.queryByText(/aproveite ou capture/)).toBeNull();
   });
 
   it("dia passado sem nada: diz que nada foi agendado nem concluído", async () => {
     await abrirPopup("2026-09-10", []);
-    await screen.findByText("Nada agendado neste dia.");
+    await screen.findByText(/Nada (programado|registrado) neste dia/);
   });
 
   it("dia futuro sem nada mantém 'Dia livre.'", async () => {
     await abrirPopup("2099-01-10", []);
-    await screen.findByText("Dia livre.");
+    await within(await screen.findByRole("dialog")).findByText(/Nada programado neste dia/);
   });
 });
 
@@ -135,8 +135,7 @@ describe("Agenda no celular (< 1024 px): mesmas visões do desktop, adaptadas", 
   it("tem a barra de período (menu de visões, anterior/próximo, Hoje, Evento) e não a pílula antiga", async () => {
     await abrirMobile("mes");
     await screen.findByLabelText("Escolher período da agenda");
-    expect(screen.getByLabelText("Período anterior")).toBeTruthy();
-    expect(screen.getByLabelText("Próximo período")).toBeTruthy();
+    expect(screen.queryByLabelText("Período anterior")).toBeNull(); // no mês do celular, a troca é arrastando
     expect(screen.getByRole("button", { name: /Hoje/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Novo evento/ })).toBeTruthy();
   });
@@ -144,11 +143,11 @@ describe("Agenda no celular (< 1024 px): mesmas visões do desktop, adaptadas", 
   it("mês: grade de dias com a marca de conclusão; tocar no dia abre a folha (dialog) com as concluídas, sem 'Dia livre'", async () => {
     await abrirMobile("mes");
     await waitFor(() => expect(marca("2026-09-19")).toBeTruthy());
-    fireEvent.click(document.querySelector('[data-dia-mes="2026-09-19"] button')!);
+    fireEvent.click(document.querySelector('[data-dia-mes="2026-09-19"]')!);
     const folha = await screen.findByRole("dialog");
     expect(folha.getAttribute("aria-modal")).toBe("true");
-    expect(folha.textContent).toMatch(/Concluídas neste dia · 1/);
-    expect(folha.textContent).not.toMatch(/Dia livre/);
+    await waitFor(() => expect(folha.textContent).toMatch(/Pagar boleto/));
+    expect(folha.textContent).not.toMatch(/Nada (programado|registrado)/);
     fireEvent.click(screen.getByLabelText("Fechar tarefas"));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });

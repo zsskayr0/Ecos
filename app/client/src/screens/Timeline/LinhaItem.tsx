@@ -94,7 +94,9 @@ function CartaoDetalhes({ item, acoes }: { item: ItemTimeline; acoes: AcoesItem 
   </div>;
 }
 
-export function LinhaItem({ item, indice, ramo, enfase, mostrarData, acoes }: {
+export function LinhaItem({ item, indice, ramo, enfase, mostrarData, acoes, compacto }: {
+  /** Aba do dia: sem "Dia todo", a coluna de horário some quando o item não tem hora e o título pode quebrar em duas linhas. */
+  compacto?: boolean;
   item: ItemTimeline;
   indice: number;
   ramo?: RamoDaLinha;
@@ -108,7 +110,7 @@ export function LinhaItem({ item, indice, ramo, enfase, mostrarData, acoes }: {
   const atrasada = item.situacao === "atrasada";
   const concluida = item.situacao === "concluida";
   const horario = mostrarData ? `${item.dia.slice(8, 10)}/${item.dia.slice(5, 7)}`
-    : item.minutos === null ? (item.icone === "prazo" ? "" : item.icone === "transacao" ? "Cofre" : "Dia todo") : rotuloHorario(item.minutos);
+    : item.minutos === null ? (compacto || item.icone === "prazo" ? "" : item.icone === "transacao" ? "Cofre" : "Dia todo") : rotuloHorario(item.minutos);
 
   const corPonto = atrasada ? "bg-error" : concluida ? "bg-success" : corDoPonto(item);
   const corTexto = atrasada && enfase ? "text-error" : concluida ? "text-text-muted line-through decoration-text-muted/50" : registro ? "text-text-secondary" : "text-text-primary";
@@ -118,11 +120,18 @@ export function LinhaItem({ item, indice, ramo, enfase, mostrarData, acoes }: {
 
   // No celular: linha mais alta (alvo de toque ≥ 48px) e tipografia maior; a geometria do trilho não muda.
   const classe = "relative flex items-center gap-2 rounded-xl max-lg:gap-3 py-2 pr-3 transition-colors max-lg:min-h-12 max-lg:py-2.5";
-  const estilo: CSSProperties = { marginLeft: -RECUO_ITEM, paddingLeft: RECUO_ITEM, width: `calc(100% + ${RECUO_ITEM}px)` };
-  const conteudo = <>
-    <span className={`w-12 shrink-0 whitespace-nowrap text-right text-[11px] lg:-ml-3 tabular-nums max-lg:w-14 max-lg:text-[13px] ${atrasada ? "text-error/80" : "text-text-muted"}`}>{horario}</span>
+  // Aba do dia: o ícone fica no lugar da bolinha (a linha o contorna), o texto vem logo depois dele e o horário vai para a direita.
+  const recuoCompacto = RECUO_LISTA - (RAMO + 22);
+  const estilo: CSSProperties = compacto ? { marginLeft: -recuoCompacto, paddingLeft: 0, width: `calc(100% + ${recuoCompacto}px)` } : { marginLeft: -RECUO_ITEM, paddingLeft: RECUO_ITEM, width: `calc(100% + ${RECUO_ITEM}px)` };
+  const tomNo = atrasada ? "border-error text-error" : concluida ? "border-success text-success" : registro ? "border-cyan/60 text-cyan" : corPonto === "bg-violet" ? "border-violet text-violet" : corPonto === "bg-warning" ? "border-warning text-warning" : corPonto === "bg-steel-300" ? "border-steel-300 text-steel-300" : corPonto === "bg-text-muted" ? "border-text-muted/60 text-text-secondary" : "border-cyan text-cyan";
+  const conteudo = compacto ? <>
+    <span className={`min-w-0 flex-1 text-left text-[14px] leading-snug line-clamp-2 break-words ${corTexto}`}>{registro && <span className="text-text-muted">{item.detalhe} · </span>}{item.titulo}</span>
+    {!registro && item.detalhe && <span className={`shrink-0 text-xs tabular-nums max-lg:text-[13px] ${item.icone === "transacao" ? "fonte-cofre" : ""} ${item.detalhe === "Alta" ? "text-warning" : "text-text-muted"}`} style={item.icone === "transacao" ? { color: item.cor } : undefined}>{item.detalhe}</span>}
+    {horario && <span className={`shrink-0 whitespace-nowrap text-right text-[12px] tabular-nums ${atrasada ? "text-error/80" : "text-text-muted"}`}>{horario}</span>}
+  </> : <>
+    {!(compacto && !horario) && <span className={`w-12 shrink-0 whitespace-nowrap text-right text-[11px] lg:-ml-3 tabular-nums max-lg:w-14 max-lg:text-[13px] ${atrasada ? "text-error/80" : "text-text-muted"}`}>{horario}</span>}
     <Icone size={15} aria-hidden className={`shrink-0 max-lg:h-[19px] max-lg:w-[19px] ${atrasada && enfase ? "text-error" : registro ? "text-cyan/70" : "text-text-secondary"}`} style={item.icone !== "transacao" && corPropria ? { color: corPropria } : undefined} />
-    <span className={`min-w-0 flex-1 truncate text-left text-[14px] max-lg:text-[16px] ${corTexto}`}>
+    <span className={`min-w-0 flex-1 text-left text-[14px] max-lg:text-[16px] ${compacto ? "line-clamp-2 break-words" : "truncate"} ${corTexto}`}>
       {registro && <span className="text-text-muted">{item.detalhe} · </span>}{item.titulo}
     </span>
     {!registro && item.detalhe && <span className={`shrink-0 text-xs tabular-nums max-lg:text-[13px] ${item.icone === "transacao" ? "fonte-cofre" : ""} ${item.detalhe === "Alta" ? "text-warning" : "text-text-muted"}`} style={item.icone === "transacao" ? { color: item.cor } : undefined}>{item.detalhe}</span>}
@@ -136,8 +145,9 @@ export function LinhaItem({ item, indice, ramo, enfase, mostrarData, acoes }: {
       : <div style={estilo} className={classe}>{conteudo}</div>}
     {ramo?.porLinha && ramo.trilho && <TrilhoDaLinha />}
     {ramo && <RamoRegistro ramo={ramo} />}
-    <span aria-hidden className={`pointer-events-none absolute top-1/2 z-10 h-[6px] w-[6px] max-lg:h-[8px] max-lg:w-[8px] -translate-x-1/2 -translate-y-1/2 rounded-full transition-transform duration-200 group-hover/linha:scale-150 ${corPonto} ${registro ? "ring-2 ring-cyan/15" : ""}`}
-      style={{ left: x(registro ? REGISTRO : RAMO), backgroundColor: corDoPontoProprio }} />
+    {compacto && <span aria-hidden className={`pointer-events-none absolute top-1/2 z-10 flex h-[26px] w-[26px] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border bg-base ${tomNo}`} style={{ left: x(registro ? REGISTRO : RAMO), ...(item.icone === "evento" && corPropria ? { borderColor: corPropria, color: corPropria } : {}) }}><Icone size={13} /></span>}
+    {!compacto && <span aria-hidden className={`pointer-events-none absolute top-1/2 z-10 h-[6px] w-[6px] max-lg:h-[8px] max-lg:w-[8px] -translate-x-1/2 -translate-y-1/2 rounded-full transition-transform duration-200 group-hover/linha:scale-150 ${corPonto} ${registro ? "ring-2 ring-cyan/15" : ""}`}
+      style={{ left: x(registro ? REGISTRO : RAMO), backgroundColor: corDoPontoProprio }} />}
     {item.alvo && <CartaoDetalhes item={item} acoes={acoes} />}
   </li>;
 }
