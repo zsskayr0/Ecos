@@ -33,7 +33,7 @@ export function BlocoSubtarefas({ bloco, noEditor = false }: { bloco: string | n
 
   return (
     <section aria-label={`Subtarefas: ${nome}`} data-bloco-subtarefas={bloco ?? ""} data-no-editor={noEditor || undefined} onClick={(e) => e.stopPropagation()}
-      className="not-prose my-1.5 rounded-xl border border-border bg-surface-1 px-3.5 pb-1.5 pt-2.5 [font-size:inherit]">
+      className="my-1.5 rounded-xl border border-border bg-surface-1 px-3.5 pb-1.5 pt-2.5 [font-size:inherit]">
       <header className="flex items-center gap-2">
         <ListChecks size={13} aria-hidden className="shrink-0 text-text-muted" />
         <span className="min-w-0 truncate text-xs font-semibold uppercase tracking-wide text-text-muted">{nome}</span>
