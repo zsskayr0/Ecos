@@ -326,13 +326,13 @@ export function PlanejamentoQuinzenal({ dias, hoje, rotulo, acoes, tarefas, capa
   const filtrando = filtro.prioridade !== null || filtro.tag !== null;
 
   return (
-    <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-base">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-3 lg:px-5 lg:py-4">
-        <div><p className="text-xs font-medium uppercase tracking-[0.12em] text-text-muted">Planejamento</p><h1 className="font-display text-xl text-text-primary lg:text-2xl">{rotulo}</h1></div>
+    <section className="flex min-h-0 flex-1 flex-col overflow-hidden bg-base lg:rounded-xl lg:border lg:border-border">
+      <div className="flex flex-col items-start gap-2 pb-2 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between lg:border-b lg:border-border lg:px-5 lg:py-4 lg:pb-4">
+        <div><p className="hidden text-xs font-medium uppercase tracking-[0.12em] text-text-muted lg:block">Planejamento</p><h1 className="font-display text-xl text-text-primary lg:text-2xl">{rotulo}</h1></div>
         {acoes}
       </div>
 
-      <div role="group" aria-label="Filtros do planejamento" className="flex flex-wrap items-center gap-2 border-b border-border/60 px-3 py-1.5 lg:px-5">
+      <div role="group" aria-label="Filtros do planejamento" className="flex items-center gap-2 overflow-x-auto py-1.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:shrink-0 lg:flex-wrap lg:overflow-visible lg:border-b lg:border-border/60 lg:px-5">
         <button type="button" aria-pressed={filtro.mostrarConcluidas} onClick={() => setFiltro((f) => ({ ...f, mostrarConcluidas: !f.mostrarConcluidas }))} className={`flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan ${filtro.mostrarConcluidas ? "border-success/50 bg-success/15 text-success" : "border-border bg-surface-1 text-text-secondary hover:bg-surface-2"}`}>
           <CheckCircle2 size={14} aria-hidden />{filtro.mostrarConcluidas ? "Ocultar concluídas" : "Mostrar concluídas"}{!filtro.mostrarConcluidas && concluidasNoPeriodo > 0 && <span className="text-text-muted">({concluidasNoPeriodo})</span>}
         </button>
