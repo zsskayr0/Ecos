@@ -78,15 +78,6 @@ const INDICE: Record<string, Entrada[]> = {
     ["Encaixe inicial", "agenda arrastar blocos minutos snap"],
     ["Integrações de calendário", "google calendar outlook ical caldav sincronizar conectar eventos"],
   ],
-  [`${C}/grafico`]: [
-    ["Itens sem conexão", "gráfico filtros órfãos"],
-    ["Rótulos", "gráfico títulos nós"], ["Tamanho do texto", "gráfico rótulos"], ["Tamanho dos nós", "gráfico"], ["Espessura das linhas", "gráfico ligações"],
-    ["Setas nos links", "gráfico direção"], ["Órbitas", "gráfico constelações anéis"], ["Nebulosas", "gráfico"], ["Legenda", "gráfico"],
-    ["Esmaecer tarefas concluídas", "gráfico"], ["Dica segue o mouse", "gráfico tooltip"],
-    ["Repulsão", "gráfico forças"], ["Distância dos links", "gráfico forças"], ["Atração ao centro", "gráfico forças gravidade"],
-    ["Movimento contínuo", "gráfico animação"], ["Intensidade do movimento", "gráfico animação"], ["Velocidade das animações", "gráfico"],
-    ["Mostrar no modo Focus", "mini gráfico painel"], ["Alcance", "mini gráfico saltos"], ["Altura", "mini gráfico"], ["Incluir tags", "mini gráfico"],
-  ],
 
   [`${C}/pastas-arquivos`]: [
     ["Mostrar pastas ao abrir", "notas tarefas ocultas"],

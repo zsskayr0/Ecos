@@ -8,6 +8,7 @@ pub mod arquivos;
 pub mod arquivos_problemas;
 pub mod avatar;
 pub mod busca;
+pub mod canvas;
 pub mod calendario;
 pub mod captura;
 pub mod equipes;
@@ -195,6 +196,10 @@ fn rotas_protegidas(state: AppState) -> Router<AppState> {
         .route("/tags/mesclar", post(tags::mesclar))
         .route("/tags/cor", put(tags::definir_cor))
         .route("/grafico", get(grafico::obter))
+        .route("/grafico/vizinhanca", get(grafico::vizinhanca))
+        .route("/canvas/layout", get(canvas::obter_layout).put(canvas::salvar_layout).delete(canvas::apagar_layout))
+        .route("/canvas/conectar", post(canvas::conectar))
+        .route("/canvas/desconectar", post(canvas::desconectar))
         .route("/rotina/blocos", get(rotina::listar).post(rotina::criar))
         .route("/rotina/blocos/:id", patch(rotina::atualizar).delete(rotina::excluir))
         .route("/equipes", get(equipes::listar_minhas).post(equipes::criar))

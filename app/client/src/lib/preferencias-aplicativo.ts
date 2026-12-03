@@ -166,6 +166,8 @@ export interface PreferenciasAplicativo {
   /** Modo página: mostra a nota como folha A4/Carta, com quebras `---pagebreak`, e o PDF usa o mesmo papel e margens. */
   notaPapel: PapelNota;
   notaMargem: MargemPagina;
+  /** Canvas (mesa de conexões): parcial — quem lê usa `prefsCanvas()` para completar com os padrões. */
+  canvas: Partial<import("./preferencias-canvas").PreferenciasCanvas>;
 }
 
 export const CHAVE_PREFERENCIAS_APLICATIVO = "ecos:preferencias-aplicativo:v1";
@@ -243,6 +245,7 @@ export const PADRAO_PREFERENCIAS_APLICATIVO: PreferenciasAplicativo = {
   notaLargura: "padrao",
   notaPapel: "desligado",
   notaMargem: "normal",
+  canvas: {},
 };
 
 export function lerPreferenciasAplicativo(): PreferenciasAplicativo {

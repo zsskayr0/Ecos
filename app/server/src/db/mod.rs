@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 /// Quantidade de migrations conhecidas por este binário — usada pro gate de
 /// versão da seção 3.4 ("o app recusa iniciar se a versão do binário for
 /// menor que a versão de schema já aplicada").
-const SCHEMA_VERSION_CONHECIDA: i64 = 35;
+const SCHEMA_VERSION_CONHECIDA: i64 = 36;
 
 fn migrations() -> Migrations<'static> {
     Migrations::new(vec![
@@ -55,6 +55,7 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!("../../migrations/0032_pastas_trancadas_up.sql")).down(include_str!("../../migrations/0032_pastas_trancadas_down.sql")),
         M::up(include_str!("../../migrations/0033_nota_arquivada_up.sql")).down(include_str!("../../migrations/0033_nota_arquivada_down.sql")),
         M::up(include_str!("../../migrations/0034_preferencia_aplicativo_up.sql")).down(include_str!("../../migrations/0034_preferencia_aplicativo_down.sql")),
+        M::up(include_str!("../../migrations/0035_canvas_posicao_up.sql")).down(include_str!("../../migrations/0035_canvas_posicao_down.sql")),
     ])
 }
 

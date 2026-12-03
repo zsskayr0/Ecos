@@ -189,3 +189,42 @@ html[data-contraste="alto"][data-theme="light"] {
   --ecos-text-muted: #3a4560;
   --ecos-text-muted-rgb: 58 69 96;
 }
+
+/* Canvas (mesa de conexões): fundo OLED pontilhado no escuro, branco azulado no claro. Cores de nó/aresta por tipo. */
+:root,
+[data-theme="dark"] {
+  --ecos-canvas-fundo: #000000;
+  --ecos-canvas-ponto: rgba(168, 184, 208, 0.16);
+  --ecos-canvas-ponto-forte: rgba(168, 184, 208, 0.3);
+  --ecos-canvas-cartao: rgba(13, 13, 13, 0.78);
+  --ecos-canvas-moldura: rgba(143, 180, 220, 0.035);
+  --ecos-canvas-moldura-borda: rgba(143, 180, 220, 0.16);
+  --ecos-canvas-nota: #7dd3fc;
+  --ecos-canvas-tarefa: #a78bfa;
+  --ecos-canvas-tag: #f0abfc;
+  --ecos-canvas-arquivo: #34d399;
+  --ecos-canvas-evento: #fbbf24;
+  --ecos-canvas-link: #67e8f9;
+  --ecos-canvas-aresta-wikilink: #8fb4dc;
+  --ecos-canvas-aresta-tag: #e879f9;
+  --ecos-canvas-aresta-evento: #fbbf24;
+  --ecos-canvas-aresta-anexo: #34d399;
+}
+html[data-theme="light"] {
+  --ecos-canvas-fundo: #eef3fb;
+  --ecos-canvas-ponto: rgba(62, 111, 168, 0.2);
+  --ecos-canvas-ponto-forte: rgba(62, 111, 168, 0.36);
+  --ecos-canvas-cartao: rgba(255, 255, 255, 0.82);
+  --ecos-canvas-moldura: rgba(62, 111, 168, 0.045);
+  --ecos-canvas-moldura-borda: rgba(62, 111, 168, 0.22);
+  --ecos-canvas-nota: #0284c7;
+  --ecos-canvas-tarefa: #7c3aed;
+  --ecos-canvas-tag: #c026d3;
+  --ecos-canvas-arquivo: #059669;
+  --ecos-canvas-evento: #d97706;
+  --ecos-canvas-link: #0891b2;
+  --ecos-canvas-aresta-wikilink: #3e6fa8;
+  --ecos-canvas-aresta-tag: #c026d3;
+  --ecos-canvas-aresta-evento: #d97706;
+  --ecos-canvas-aresta-anexo: #059669;
+}

@@ -85,9 +85,9 @@ const HelpScreen = carregar(() => import("@/screens/Help/HelpScreen"), "HelpScre
 const MediaScreen = carregar(() => import("@/screens/Media/MediaScreen"), "MediaScreen");
 const ArquivosScreen = carregar(() => import("@/screens/Files/ArquivosScreen"), "ArquivosScreen");
 const FileViewerScreen = carregar(() => import("@/screens/Media/FileViewerScreen"), "FileViewerScreen");
-const GraficoConfigScreen = carregar(() => import("@/screens/Settings/GraficoConfigScreen"), "GraficoConfigScreen");
+const CanvasConfigScreen = carregar(() => import("@/screens/Settings/CanvasConfigScreen"), "CanvasConfigScreen");
 const ConexoesScreen = carregar(() => import("@/screens/Conexoes/ConexoesScreen"), "ConexoesScreen");
-const GraficoScreen = carregar(() => import("@/screens/Grafico/GraficoScreen"), "GraficoScreen");
+const CanvasScreen = carregar(() => import("@/screens/Canvas/CanvasScreen"), "CanvasScreen");
 const TrashScreen = carregar(() => import("@/screens/Trash/TrashScreen"), "TrashScreen");
 
 /**
@@ -125,7 +125,8 @@ export const screenRoutes = (
     <Route path="/notas/nota/:id" element={tela(NoteDetailScreen, <SkeletonNotaDetalhe />)} />
     <Route path="/nota/:id" element={<RedirecionarNota />} />
 
-    <Route path="/grafico" element={tela(GraficoScreen)} />
+    <Route path="/grafico" element={<Navigate to="/canvas" replace />} />
+    <Route path="/canvas" element={tela(CanvasScreen)} />
     <Route path="/conexoes/:tipo/:id" element={tela(ConexoesScreen)} />
 
     <Route path="/busca" element={tela(SearchScreen, <SkeletonBusca />)} />
@@ -177,7 +178,7 @@ export const screenRoutes = (
       ))}
       <Route path="conta" element={tela(ContaDadosScreen)} />
       <Route path="aparencia" element={tela(AparenciaScreen)} />
-      <Route path="grafico" element={tela(GraficoConfigScreen)} />
+      <Route path="canvas" element={tela(CanvasConfigScreen)} />
       <Route path="calendario" element={tela(CalendarPreferencesScreen)} />
       <Route path="calendario/problemas" element={tela(ProblemasSincronizacaoScreen)} />
       <Route path="arquivos/problemas" element={tela(ProblemasArquivosScreen)} />

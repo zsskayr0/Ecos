@@ -8,7 +8,6 @@ import {
   ListChecks,
   LogOut,
   Newspaper,
-  Orbit,
   Settings,
   StickyNote,
   Trash2,
@@ -41,7 +40,6 @@ const MODULOS: ItemMenu[] = [
   { rota: "/tarefas", rotulo: "Tarefas", Icone: ListChecks },
   { rota: "/notas", rotulo: "Notas", Icone: StickyNote },
   { rota: "/arquivos", rotulo: "Arquivos", Icone: FolderTree },
-  { rota: "/grafico", rotulo: "Galáxia", Icone: Orbit },
   { rota: "/cofre", rotulo: "Cofre", Icone: Wallet },
   { rota: "/media", rotulo: "Media", Icone: Library },
 ];

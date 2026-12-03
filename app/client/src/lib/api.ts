@@ -1047,9 +1047,31 @@ export type TipoNoGrafico = "nota" | "tarefa" | "evento" | "tag";
 export interface NoGrafico { id: string; tipo: TipoNoGrafico; titulo: string; espaco: string | null; status: string | null; caminho?: string | null; pasta?: string | null; atualizado_em?: string | null; tamanho?: number | null; nomeEspaco?: string }
 export interface ArestaGrafico { origem: string; destino: string; tipo: "wikilink" | "evento_nota" | "evento_tarefa" | "tag" }
 export interface GraficoDados { nos: NoGrafico[]; arestas: ArestaGrafico[] }
+/** O mesmo `/grafico` pedido pelo Canvas: com arquivos da árvore (nós `arquivo`, id = caminho no espaço) e anexos. */
+export interface NoGraficoCanvas extends Omit<NoGrafico, "tipo"> { tipo: TipoNoGrafico | "arquivo" }
+export interface ArestaGraficoCanvas extends Omit<ArestaGrafico, "tipo"> { tipo: ArestaGrafico["tipo"] | "anexo" }
+export interface GraficoCanvasDados { nos: NoGraficoCanvas[]; arestas: ArestaGraficoCanvas[] }
 
 export const graficoApi = {
   obter: (espaco?: string) => get<GraficoDados>(`/grafico${qs({ espaco })}`),
+  /** Para o Canvas: arquivos da árvore (não nota/tarefa) viram nós `arquivo`, com arestas de anexo/link. */
+  obterCanvas: (espaco?: string) => get<GraficoCanvasDados>(`/grafico${qs({ espaco, incluir_arquivos: "true" })}`),
+  /** Só o item e o que está a até `profundidade` passos dele (mini gráfico): bem menor que o grafo inteiro. */
+  vizinhanca: (id: string, profundidade: number, tags: boolean) => get<GraficoDados>(`/grafico/vizinhanca${qs({ id, profundidade: String(profundidade), tags: String(tags) })}`),
+};
+
+// --- Canvas (mesa de conexões) ---------------------------------------------------
+
+export type ModoCanvasApi = "livre" | "grupo" | "subgrupo";
+export interface PontaCanvas { tipo: "nota" | "tarefa" | "tag" | "arquivo" | "evento"; id: string }
+export const canvasApi = {
+  layout: (contexto: string, modo: ModoCanvasApi) => get<{ posicoes: Record<string, { x: number; y: number }> }>(`/canvas/layout${qs({ contexto, modo })}`),
+  salvarLayout: (contexto: string, modo: ModoCanvasApi, posicoes: Record<string, { x: number; y: number }>, remover: string[] = []) => put<{ gravadas: number }>("/canvas/layout", { contexto, modo, posicoes, remover }),
+  apagarLayout: (contexto: string, modo: ModoCanvasApi) => del<{ apagadas: number }>(`/canvas/layout${qs({ contexto, modo })}`),
+  /** Liga dois itens: wikilink na seção "## Conexões" de quem é nota/tarefa, ou a tag no item. */
+  conectar: (origem: PontaCanvas, destino: PontaCanvas) => post<{ ja_existia: boolean }>("/canvas/conectar", { origem, destino }),
+  /** Desfaz; 409 com `dados.motivo = "LINK_NO_TEXTO"` quando o link está escrito no texto (não é apagado). */
+  desconectar: (origem: PontaCanvas, destino: PontaCanvas) => post<{ removida: boolean }>("/canvas/desconectar", { origem, destino }),
 };
 
 export const tagsApi = {

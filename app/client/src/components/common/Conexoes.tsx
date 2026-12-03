@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { ArrowDownLeft, ArrowUpRight, CheckCircle2, ExternalLink, FileText, Globe, Link2, Maximize2 } from "lucide-react";
 import { links, type ConexoesItem } from "@/lib/api";
 import { useAbrirCaminho, useAbrirDestino, type TipoItem } from "@/lib/wikilinks";
@@ -33,8 +33,9 @@ export function Conexoes({ tipo, id, versao, compacto = false }: Props) {
     return () => { ativo = false; };
   }, [tipo, id, versao]);
 
-  const externos = dados?.externos ?? [];
+  const externos = useMemo(() => dados?.externos ?? [], [dados]);
   const titulos = useTitulosExternos(externos);
+  const externosMini = useMemo(() => externos.map((e) => ({ url: e.url, titulo: titulos[e.url] || e.texto || rotuloCurto(e.url), dominio: dominio(e.url) })), [externos, titulos]);
 
   if (!id || (indisponivel && !dados)) return null;
   const total = (dados?.entrada?.length ?? 0) + (dados?.saida?.length ?? 0);
@@ -114,7 +115,7 @@ export function Conexoes({ tipo, id, versao, compacto = false }: Props) {
         </span>
       </div>
       {/* Painel lateral: o mini gráfico fica dentro da própria seção, só quando há ligações. */}
-      {compacto && <MiniGrafo itemId={id} semTitulo ocultarVazio />}
+      {compacto && <MiniGrafo itemId={id} semTitulo ocultarVazio externos={externosMini} />}
       {dados && !total && !externos.length && <p className="text-sm text-text-muted">Digite <code className="rounded bg-surface-3 px-1">[[</code> no texto para ligar esta {tipo} a outras notas e tarefas.</p>}
       {grupo("saida", "Menciona", ArrowUpRight)}
       {grupo("entrada", "Mencionada em", ArrowDownLeft)}

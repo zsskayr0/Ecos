@@ -17,6 +17,7 @@ import {
   User,
   Users,
   Wallet,
+  Workflow,
   type LucideIcon,
 } from "lucide-react";
 import { nomeDoArquivo } from "@/lib/format";
@@ -32,6 +33,7 @@ export type ModuloId =
   | "notas"
   | "arquivos"
   | "grafico"
+  | "canvas"
   | "cofre"
   | "media"
   | "busca"
@@ -60,6 +62,7 @@ const MODULOS: Record<ModuloId, Modulo> = {
   notas: { id: "notas", titulo: "Notas", icone: StickyNote, raiz: "/notas" },
   arquivos: { id: "arquivos", titulo: "Arquivos", icone: FolderTree, raiz: "/arquivos" },
   grafico: { id: "grafico", titulo: "Gráfico", icone: Network, raiz: "/grafico" },
+  canvas: { id: "canvas", titulo: "Canvas", icone: Workflow, raiz: "/canvas" },
   cofre: { id: "cofre", titulo: "Cofre", icone: Wallet, raiz: "/cofre" },
   media: { id: "media", titulo: "Media", icone: Library, raiz: "/media" },
   busca: { id: "busca", titulo: "Busca", icone: Search, raiz: "/busca" },
@@ -72,7 +75,7 @@ const MODULOS: Record<ModuloId, Modulo> = {
 };
 
 /** Ordem do rail: navegação principal em cima, utilitários embaixo. */
-export const RAIL_PRINCIPAL: ModuloId[] = ["inicio", "agenda", "eventos", "tarefas", "notas", "arquivos", "grafico", "feed", "cofre", "media"];
+export const RAIL_PRINCIPAL: ModuloId[] = ["inicio", "agenda", "eventos", "tarefas", "notas", "arquivos", "canvas", "feed", "cofre", "media"];
 /** Modo explorador: só os módulos que não são arquivos; notas e o resto ficam na árvore embaixo. */
 export const RAIL_EXPLORADOR: ModuloId[] = ["inicio", "agenda", "tarefas", "notas", "cofre"];
 export const RAIL_UTILITARIOS: ModuloId[] = ["lixeira"];
@@ -83,7 +86,8 @@ export function moduloDaRota(path: string): Modulo {
     case "tarefa":
       return MODULOS.agenda;
     case "conexoes":
-      return MODULOS.grafico;
+    case "grafico":
+      return MODULOS.canvas;
     default:
       return MODULOS[primeiro as ModuloId] ?? MODULOS.feed;
   }
@@ -156,6 +160,7 @@ export function tituloDaRota(path: string): string {
       editor: "Editor e escrita",
       calendario: "Calendário e agenda",
       grafico: "Gráfico",
+      canvas: "Canvas",
       "pastas-arquivos": "Exibição e lixeira",
       organizacao: "Gerenciar pastas e tags",
       "pastas-trancadas": "Pastas trancadas",

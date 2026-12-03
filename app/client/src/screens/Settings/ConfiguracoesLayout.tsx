@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { Bell, CloudUpload, CalendarClock, CalendarDays, DatabaseBackup, EyeOff, FolderCog, FolderTree, Info, Keyboard, Languages, ListChecks, Lock, Network, Palette, PenLine, Rss, Server, Shapes, StickyNote, User, UserCog, Users, type LucideIcon } from "lucide-react";
+import { Bell, CloudUpload, CalendarClock, CalendarDays, DatabaseBackup, EyeOff, FolderCog, FolderTree, Info, Keyboard, Languages, ListChecks, Lock, Palette, PenLine, Rss, Server, Shapes, StickyNote, User, UserCog, Users, Workflow, type LucideIcon } from "lucide-react";
 import { useIsDesktop } from "@/lib/use-viewport";
 import { useAuth } from "@/lib/auth-context";
 import { ABAS_COFRE } from "./abas-cofre";
@@ -38,7 +38,7 @@ function montarGrupos({ admin, desktop }: { admin: boolean; desktop: boolean }):
       { para: `${C}/feed`, rotulo: "Feed", Icone: Rss },
       { para: `${C}/editor`, rotulo: "Editor e escrita", Icone: PenLine },
       { para: `${C}/calendario`, rotulo: "Calendário e agenda", Icone: CalendarDays },
-      { para: `${C}/grafico`, rotulo: "Gráfico", Icone: Network },
+      { para: `${C}/canvas`, rotulo: "Canvas", Icone: Workflow },
     ] },
     { titulo: "Pastas e arquivos", abas: [
       { para: `${C}/pastas-arquivos`, rotulo: "Exibição e lixeira", Icone: FolderTree },
