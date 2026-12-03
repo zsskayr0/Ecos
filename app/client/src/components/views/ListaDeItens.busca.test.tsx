@@ -2,7 +2,8 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/use-viewport", () => ({ useIsDesktop: () => true, useIsMobile: () => false }));
+const viewport = vi.hoisted(() => ({ desktop: true }));
+vi.mock("@/lib/use-viewport", () => ({ useIsDesktop: () => viewport.desktop, useIsMobile: () => !viewport.desktop }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/lib/api")>();
@@ -14,6 +15,8 @@ import { RefreshProvider } from "@/lib/refresh-bus";
 import { AppUIProvider } from "@/lib/ui-context";
 import type { Tarefa } from "@/lib/types";
 import { ListaDeItens } from "./ListaDeItens";
+import { lerPreferenciasAplicativo, salvarPreferenciasAplicativo } from "@/lib/preferencias-aplicativo";
+import { ESTADO_VAZIO } from "./filtros/modelo";
 
 const tarefa = (id: string, titulo: string, extra: Partial<Tarefa> = {}): Tarefa => ({
   tipo: "tarefa", id, titulo, status: "pendente", scheduledAt: null, durationMin: 5, dueDate: null, espaco: "pessoal", dono: { id: "u1", nome: "Diogo" },
@@ -21,7 +24,7 @@ const tarefa = (id: string, titulo: string, extra: Partial<Tarefa> = {}): Tarefa
 });
 const ITENS = [tarefa("1", "Relatório mensal"), tarefa("2", "Comprar pão"), tarefa("3", "Revisar relatório do projeto"), tarefa("4", "Ligar para a Ana")];
 
-function montar(props: { chaveFiltros?: string; pesquisavel?: boolean } = {}) {
+function montar(props: { chaveFiltros?: string; pesquisavel?: boolean; abasEditaveis?: boolean } = {}) {
   return render(
     <MemoryRouter>
       <AppUIProvider>
@@ -41,9 +44,71 @@ const abrirBusca = async () => {
 };
 
 beforeEach(() => {
+  viewport.desktop = true;
   localStorage.clear();
   vi.mocked(pastas.listar).mockResolvedValue({ subpastas: [] } as never);
   vi.mocked(equipes.listarMinhas).mockResolvedValue([]);
+});
+
+it("abre a mesma visualização como gráfico no desktop e calendário no mobile", () => {
+  salvarPreferenciasAplicativo({
+    ...lerPreferenciasAplicativo(),
+    visualizacoes: [{ id: "agenda", nome: "Agenda", contexto: "tarefas", modo: "grafico", modoMobile: "calendario", filtros: ESTADO_VAZIO }],
+  });
+  const desktop = montar({ abasEditaveis: true });
+  fireEvent.click(screen.getByRole("button", { name: "Agenda" }));
+  expect(screen.getByText("Pendente · 4")).toBeTruthy();
+  desktop.unmount();
+  viewport.desktop = false;
+  montar({ abasEditaveis: true });
+  expect(screen.getByRole("region", { name: "Calendário da visualização" })).toBeTruthy();
+  expect(screen.getByText("Sem data (4)")).toBeTruthy();
+});
+
+it("mantém os filtros e o layout de uma visualização sem alterar o padrão", () => {
+  salvarPreferenciasAplicativo({
+    ...lerPreferenciasAplicativo(),
+    visualizacoes: [{
+      id: "relatorios", nome: "Relatórios", contexto: "tarefas", modo: "lista", modoMobile: "cards",
+      filtros: ESTADO_VAZIO, campos: [], regras: [{ campo: "titulo", operador: "contem", valor: "relatorio" }],
+    }],
+  });
+  const tela = montar({ abasEditaveis: true });
+  fireEvent.click(screen.getByRole("button", { name: "Relatórios" }));
+  expect(titulosNaTela()).toEqual(["Relatório mensal", "Revisar relatório do projeto"]);
+  fireEvent.click(screen.getByRole("button", { name: "Relatórios" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Configurar visão" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Layout neste aparelho/ }));
+  fireEvent.click(screen.getByRole("menuitemradio", { name: "Gráfico" }));
+  fireEvent.click(screen.getByRole("button", { name: "Fechar" }));
+  expect(screen.getByText("Pendente · 2")).toBeTruthy();
+  expect(lerPreferenciasAplicativo().visualizacoes[0].modo).toBe("lista");
+  tela.unmount();
+  montar({ abasEditaveis: true });
+  expect(screen.getByText("Pendente · 2")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Lista" }));
+  expect(titulosNaTela()).toEqual(ITENS.map((item) => item.titulo));
+});
+
+it("oferece os layouts como abas removíveis e mantém as opções dentro de Filtros", () => {
+  const tela = montar({ abasEditaveis: true });
+  const tabela = () => screen.queryByRole("button", { name: "Tabela" });
+  expect(tabela()).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Padrão" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Filtrar por pasta" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Filtros" }));
+  expect(screen.getByRole("button", { name: "Filtrar por pasta" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Fechar filtros" }));
+  fireEvent.click(tabela()!);
+  fireEvent.contextMenu(tabela()!);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Configurar visão" }));
+  fireEvent.click(screen.getByRole("button", { name: "Excluir" }));
+  fireEvent.click(screen.getByRole("button", { name: "Excluir visão" }));
+  expect(tabela()).toBeNull();
+  tela.unmount();
+  montar({ abasEditaveis: true });
+  expect(tabela()).toBeNull();
+  expect(screen.getByRole("button", { name: "Grade" })).toBeTruthy();
 });
 
 describe("lupa de pesquisa na lista de tarefas", () => {

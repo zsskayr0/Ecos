@@ -59,7 +59,7 @@ export interface Nota {
   tags: string[];
   pastaId: string | null;
   espaco: Espaco;
-  origemEquipe?: { nome: string; cor: string; avatarUrl?: string };
+  origemEquipe?: { nome: string; cor: string; avatarUrl?: string; membros?: number };
   dono: Dono;
   criadoEm: string;
   atualizadoEm: string;
@@ -82,7 +82,7 @@ export interface Tarefa {
   durationMin: number;
   dueDate: string | null;
   espaco: Espaco;
-  origemEquipe?: { nome: string; cor: string; avatarUrl?: string };
+  origemEquipe?: { nome: string; cor: string; avatarUrl?: string; membros?: number };
   dono: Dono;
   encaixadaNaAgenda: boolean;
   prioridade: PrioridadeTarefa;
@@ -92,6 +92,13 @@ export interface Tarefa {
   /** Pasta e tags só vêm da listagem de tarefas (o feed não as traz). */
   pasta?: string | null;
   tags?: string[];
+  /** Resumo do cartão (só vem da listagem de tarefas): começo do corpo e contagens. */
+  descricao?: string;
+  subtarefasTotal?: number;
+  subtarefasFeitas?: number;
+  anexosTotal?: number;
+  linksTotal?: number;
+  conexoesTotal?: number;
 }
 
 export type FeedItem = Nota | Tarefa;

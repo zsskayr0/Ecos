@@ -106,6 +106,8 @@ pub(super) struct NotaColetada {
     pub(super) caminho_relativo: String,
     pub(super) pasta_id: Option<String>,
     pub(super) hash_conteudo: String,
+    /// Tamanho do arquivo em bytes (o texto lido), para o gráfico não precisar de `stat`.
+    pub(super) tamanho_bytes: i64,
 }
 
 #[derive(Debug)]
@@ -116,12 +118,14 @@ pub(super) struct TarefaColetada {
     /// mtime do arquivo — reserva de `atualizado_em` para tarefas anteriores ao campo.
     pub(super) modificado_em: Option<DateTime<Utc>>,
     pub(super) body: String,
+    pub(super) tamanho_bytes: i64,
 }
 
 #[derive(Debug)]
-struct EventoColetado {
-    front_matter: EventoFrontMatter,
-    caminho_relativo: String,
+pub(super) struct EventoColetado {
+    pub(super) front_matter: EventoFrontMatter,
+    pub(super) caminho_relativo: String,
+    pub(super) tamanho_bytes: i64,
 }
 
 #[derive(Debug)]
@@ -161,6 +165,61 @@ pub(super) fn dentro_de_anexos(path: &Path) -> bool {
 
 /// Percorre a árvore do espaço sem entrar no que é interno (`.ecos_app/`, ocultos, `_anexos/`): na árvore única os
 /// eventos, as séries e a mídia moram dentro do próprio espaço e não são conteúdo da pessoa.
+/// Cache do que o reindex completo lê do disco, por arquivo: texto dos `.md` e hash dos PDFs, válidos enquanto
+/// (tamanho, mtime) não mudarem. Antes, cada reindex relia todos os `.md` (5,7 MB) e todos os PDFs (56 MB, com SHA-256)
+/// pelo disco das notas, lento no Docker do Windows; agora só o que mudou é relido. Um `stat` por arquivo continua.
+#[derive(Clone)]
+enum Lido {
+    Texto(std::sync::Arc<str>),
+    HashPdf { tamanho: i64, hash: std::sync::Arc<str> },
+}
+
+type ChaveLida = (u64, std::time::SystemTime);
+static CACHE_LIDOS: std::sync::LazyLock<std::sync::Mutex<HashMap<std::path::PathBuf, (ChaveLida, Lido)>>> = std::sync::LazyLock::new(Default::default);
+
+fn chave_lida(m: &std::fs::Metadata) -> ChaveLida {
+    (m.len(), m.modified().unwrap_or(std::time::UNIX_EPOCH))
+}
+
+fn do_cache(path: &Path, chave: ChaveLida) -> Option<Lido> {
+    let cache = CACHE_LIDOS.lock().unwrap_or_else(|e| e.into_inner());
+    cache.get(path).filter(|(c, _)| *c == chave).map(|(_, l)| l.clone())
+}
+
+fn guardar(path: &Path, chave: ChaveLida, lido: Lido) {
+    CACHE_LIDOS.lock().unwrap_or_else(|e| e.into_inner()).insert(path.to_path_buf(), (chave, lido));
+}
+
+/// Texto de um `.md` (do cache quando o arquivo não mudou) e o mtime dele.
+fn ler_texto(path: &Path) -> std::io::Result<(String, Option<std::time::SystemTime>)> {
+    let m = std::fs::metadata(path)?;
+    let chave = chave_lida(&m);
+    if let Some(Lido::Texto(t)) = do_cache(path, chave) {
+        return Ok((t.to_string(), m.modified().ok()));
+    }
+    let texto = std::fs::read_to_string(path)?;
+    guardar(path, chave, Lido::Texto(texto.as_str().into()));
+    Ok((texto, m.modified().ok()))
+}
+
+/// Tamanho e SHA-256 de um PDF, relendo o arquivo só quando ele mudou.
+fn hash_pdf(path: &Path) -> std::io::Result<(i64, String)> {
+    let m = std::fs::metadata(path)?;
+    let chave = chave_lida(&m);
+    if let Some(Lido::HashPdf { tamanho, hash }) = do_cache(path, chave) {
+        return Ok((tamanho, hash.to_string()));
+    }
+    let bytes = std::fs::read(path)?;
+    let (tamanho, hash) = (bytes.len() as i64, hex(&Sha256::digest(&bytes)));
+    guardar(path, chave, Lido::HashPdf { tamanho, hash: hash.as_str().into() });
+    Ok((tamanho, hash))
+}
+
+/// Arquivo comum (sem `stat`: o tipo vem do `readdir`); link simbólico segue o destino, como o `is_file()` de antes.
+fn e_arquivo(entry: &walkdir::DirEntry) -> bool {
+    entry.file_type().is_file() || (entry.path_is_symlink() && entry.path().is_file())
+}
+
 fn caminhar(raiz: &Path) -> impl Iterator<Item = walkdir::DirEntry> {
     WalkDir::new(raiz)
         .into_iter()
@@ -275,10 +334,11 @@ pub(super) fn coletar_arvore(
     }
     for entry in caminhar(raiz_arvore) {
         let path = entry.path();
-        if !path.is_file() || path.extension().and_then(|e| e.to_str()) != Some("md") || dentro_de_anexos(path) {
+        // Extensão antes do tipo: imagens e outros arquivos não pagam nem o `stat`.
+        if path.extension().and_then(|e| e.to_str()) != Some("md") || !e_arquivo(&entry) || dentro_de_anexos(path) {
             continue;
         }
-        let mut raw = match std::fs::read_to_string(path) {
+        let (mut raw, mtime) = match ler_texto(path) {
             Ok(v) => v,
             Err(err) => {
                 erros.push(format!("{}: falha ao ler ({err})", path.display()));
@@ -290,9 +350,10 @@ pub(super) fn coletar_arvore(
                 Ok(doc) => tarefas.push(TarefaColetada {
                     pasta_id: pasta_relativa(raiz_arvore, path),
                     caminho_relativo: caminho_relativo_str(vault_root, path),
-                    modificado_em: entry.metadata().ok().and_then(|m| m.modified().ok()).map(DateTime::<Utc>::from),
+                    modificado_em: mtime.map(DateTime::<Utc>::from),
                     body: doc.body,
                     front_matter: doc.front_matter,
+                    tamanho_bytes: raw.len() as i64,
                 }),
                 Err(err) => erros.push(format!("{}: front-matter inválido ({err})", path.display())),
             },
@@ -322,6 +383,7 @@ pub(super) fn coletar_arvore(
                         hash_conteudo: hex(&Sha256::digest(raw.as_bytes())),
                         front_matter: doc.front_matter,
                         body: doc.body,
+                        tamanho_bytes: raw.len() as i64,
                     }),
                     Err(err) => erros.push(format!("{}: front-matter inválido ({err})", path.display())),
                 }
@@ -338,18 +400,18 @@ fn coletar_eventos(vault_root: &Path, eventos_dir: &Path, erros: &mut Vec<String
     }
     for entry in WalkDir::new(eventos_dir).into_iter().filter_map(|e| e.ok()) {
         let path = entry.path();
-        if !path.is_file() || path.extension().and_then(|e| e.to_str()) != Some("md") {
+        if path.extension().and_then(|e| e.to_str()) != Some("md") || !e_arquivo(&entry) {
             continue;
         }
-        let raw = match std::fs::read_to_string(path) {
-            Ok(v) => v,
+        let raw = match ler_texto(path) {
+            Ok((v, _)) => v,
             Err(err) => {
                 erros.push(format!("{}: falha ao ler ({err})", path.display()));
                 continue;
             }
         };
         match frontmatter::parse::<EventoFrontMatter>(&raw) {
-            Ok(doc) => out.push(EventoColetado { caminho_relativo: caminho_relativo_str(vault_root, path), front_matter: doc.front_matter }),
+            Ok(doc) => out.push(EventoColetado { caminho_relativo: caminho_relativo_str(vault_root, path), front_matter: doc.front_matter, tamanho_bytes: raw.len() as i64 }),
             Err(err) => erros.push(format!("{}: front-matter inválido ({err})", path.display())),
         }
     }
@@ -366,21 +428,70 @@ fn coletar_documentos(vault_root: &Path, notas_dir: &Path, erros: &mut Vec<Strin
     for entry in caminhar(notas_dir) {
         let path = entry.path();
         let e_pdf = path.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("pdf")).unwrap_or(false);
-        if !path.is_file() || !e_pdf || dentro_de_anexos(path) {
+        if !e_pdf || !e_arquivo(&entry) || dentro_de_anexos(path) {
             continue;
         }
-        match std::fs::read(path) {
-            Ok(bytes) => out.push(DocumentoColetado {
+        match hash_pdf(path) {
+            Ok((tamanho_bytes, hash_conteudo)) => out.push(DocumentoColetado {
                 caminho_relativo: caminho_relativo_str(vault_root, path),
                 nome: path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
-                tamanho_bytes: bytes.len() as i64,
-                hash_conteudo: hex(&Sha256::digest(&bytes)),
+                tamanho_bytes,
+                hash_conteudo,
                 pasta_id: pasta_relativa(notas_dir, path),
             }),
             Err(err) => erros.push(format!("{}: falha ao ler ({err})", path.display())),
         }
     }
     out
+}
+
+/// Grava (substitui) um evento e os vínculos dele com tarefas e notas que existem no índice. Usado pela reindexação
+/// completa (depois de notas e tarefas) e pela incremental, para as duas produzirem as mesmas linhas.
+pub(super) fn gravar_evento(tx: &rusqlite::Connection, item: &EventoColetado) -> rusqlite::Result<()> {
+    let fm = &item.front_matter;
+    tx.execute("DELETE FROM evento_tarefa WHERE evento_id = ?1", [&fm.id])?;
+    tx.execute("DELETE FROM evento_nota WHERE evento_id = ?1", [&fm.id])?;
+    tx.execute(
+        "INSERT OR REPLACE INTO evento (id, caminho_arquivo, titulo, inicio, fim, dia_inteiro, fuso, local, categoria_id, \
+         visibilidade, rrule, espaco, google_calendar_id, google_event_id, google_etag, google_updated, sync_pendente, \
+         criado_em, atualizado_em, criado_por, excecoes, recorrencia_extra, excecoes_pendentes, cor, tamanho_bytes) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)",
+        params![
+            fm.id,
+            item.caminho_relativo,
+            fm.titulo,
+            fm.inicio.to_rfc3339(),
+            fm.fim.to_rfc3339(),
+            fm.dia_inteiro,
+            fm.fuso,
+            fm.local,
+            fm.categoria_id,
+            fm.visibilidade.como_str(),
+            fm.rrule,
+            fm.espaco.to_string(),
+            fm.google.calendar_id,
+            fm.google.event_id,
+            fm.google.etag,
+            fm.google.updated.map(|d| d.to_rfc3339()),
+            fm.sync_pendente,
+            fm.criado_em.to_rfc3339(),
+            fm.atualizado_em.to_rfc3339(),
+            fm.criado_por,
+            excecoes_json(&fm.excecoes),
+            serde_json::to_string(&fm.recorrencia_extra).unwrap_or_else(|_| "[]".into()),
+            fm.excecoes.iter().filter(|x| x.sync_pendente).count() as i64,
+            fm.cor,
+            item.tamanho_bytes,
+        ],
+    )?;
+    // Vínculos para itens que não existem mais são descartados (sem erro).
+    for tarefa_id in &fm.tarefas {
+        tx.execute("INSERT OR IGNORE INTO evento_tarefa (evento_id, tarefa_id) SELECT ?1, id FROM tarefa WHERE id = ?2", params![fm.id, tarefa_id])?;
+    }
+    for nota_id in &fm.notas {
+        tx.execute("INSERT OR IGNORE INTO evento_nota (evento_id, nota_id) SELECT ?1, id FROM nota WHERE id = ?2", params![fm.id, nota_id])?;
+    }
+    Ok(())
 }
 
 /// Grava (upsert) uma nota com tags e FTS. Usado pela reindexação completa e pela incremental, o que garante que as
@@ -390,11 +501,11 @@ pub(super) fn gravar_nota(tx: &rusqlite::Connection, item: &NotaColetada, existe
     let fm = &item.front_matter;
     tx.execute(
         "INSERT INTO nota (id, caminho_arquivo, titulo, modo, pasta_id, espaco, criado_em, \
-         atualizado_em, ultima_revisao_em, hash_conteudo, contagem_acessos_7d, ocr_texto_busca, criado_por, arquivada) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 0, NULL, (SELECT id FROM usuario WHERE id = ?11), ?12) \
+         atualizado_em, ultima_revisao_em, hash_conteudo, contagem_acessos_7d, ocr_texto_busca, criado_por, arquivada, tamanho_bytes) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 0, NULL, (SELECT id FROM usuario WHERE id = ?11), ?12, ?13) \
          ON CONFLICT (id) DO UPDATE SET caminho_arquivo = excluded.caminho_arquivo, titulo = excluded.titulo, modo = excluded.modo, \
          pasta_id = excluded.pasta_id, espaco = excluded.espaco, criado_em = excluded.criado_em, atualizado_em = excluded.atualizado_em, \
-         ultima_revisao_em = excluded.ultima_revisao_em, hash_conteudo = excluded.hash_conteudo, criado_por = excluded.criado_por, arquivada = excluded.arquivada",
+         ultima_revisao_em = excluded.ultima_revisao_em, hash_conteudo = excluded.hash_conteudo, criado_por = excluded.criado_por, arquivada = excluded.arquivada, tamanho_bytes = excluded.tamanho_bytes",
         params![
             fm.id,
             item.caminho_relativo,
@@ -408,6 +519,7 @@ pub(super) fn gravar_nota(tx: &rusqlite::Connection, item: &NotaColetada, existe
             item.hash_conteudo,
             fm.criado_por,
             fm.arquivada,
+            item.tamanho_bytes,
         ],
     )?;
     if existente {
@@ -427,13 +539,13 @@ pub(super) fn gravar_tarefa(tx: &rusqlite::Connection, item: &TarefaColetada, ex
     let fm = &item.front_matter;
     tx.execute(
         "INSERT INTO tarefa (id, caminho_arquivo, titulo, status, scheduled_at, duration_min, \
-         due_date, prioridade, pasta_id, espaco, evento_provider, evento_event_id, evento_synced_at, criado_em, criado_por, atualizado_em, concluida_em, serie_id, ocorrencia_data) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, (SELECT id FROM usuario WHERE id = ?15), ?16, ?17, ?18, ?19) \
+         due_date, prioridade, pasta_id, espaco, evento_provider, evento_event_id, evento_synced_at, criado_em, criado_por, atualizado_em, concluida_em, serie_id, ocorrencia_data, resumo_cartao, tamanho_bytes) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, (SELECT id FROM usuario WHERE id = ?15), ?16, ?17, ?18, ?19, ?20, ?21) \
          ON CONFLICT (id) DO UPDATE SET caminho_arquivo = excluded.caminho_arquivo, titulo = excluded.titulo, status = excluded.status, \
          scheduled_at = excluded.scheduled_at, duration_min = excluded.duration_min, due_date = excluded.due_date, prioridade = excluded.prioridade, \
          pasta_id = excluded.pasta_id, espaco = excluded.espaco, evento_provider = excluded.evento_provider, evento_event_id = excluded.evento_event_id, \
          evento_synced_at = excluded.evento_synced_at, criado_em = excluded.criado_em, criado_por = excluded.criado_por, atualizado_em = excluded.atualizado_em, \
-         concluida_em = excluded.concluida_em, serie_id = excluded.serie_id, ocorrencia_data = excluded.ocorrencia_data",
+         concluida_em = excluded.concluida_em, serie_id = excluded.serie_id, ocorrencia_data = excluded.ocorrencia_data, resumo_cartao = excluded.resumo_cartao, tamanho_bytes = excluded.tamanho_bytes",
         params![
             fm.id,
             item.caminho_relativo,
@@ -455,6 +567,9 @@ pub(super) fn gravar_tarefa(tx: &rusqlite::Connection, item: &TarefaColetada, ex
             (if fm.status == TarefaStatus::Concluida { fm.concluida_em.or(fm.atualizado_em).or(item.modificado_em) } else { None }).map(|d| d.to_rfc3339()),
             fm.serie.as_ref().map(|s| s.serie_id.clone()),
             fm.serie.as_ref().map(|s| s.data.to_string()),
+            // Resumo do cartão já pronto: a lista de tarefas não precisa abrir o arquivo de cada uma.
+            crate::routes::tarefas::resumo_do_cartao(&fm.subtarefas, &item.body).to_string(),
+            item.tamanho_bytes,
         ],
     )?;
     if existente {
@@ -580,6 +695,7 @@ pub async fn reindexar_tudo(db: &IndexDb, notes_root: &Path) -> anyhow::Result<R
             .await?;
         if atual == esperado {
             crate::observabilidade::registrar_reindex("pulado", inicio.elapsed());
+            tracing::info!(ms = inicio.elapsed().as_millis() as u64, "reindex pulado (nada mudou)");
             return Ok(resultado(erros));
         }
     }
@@ -627,9 +743,6 @@ pub async fn reindexar_tudo(db: &IndexDb, notes_root: &Path) -> anyhow::Result<R
         }
     }
     let links_pendentes: Vec<(String, String)> = links_item.iter().filter(|l| l.0 == "nota" && l.2 == "nota").map(|l| (l.1.clone(), l.3.clone())).collect();
-    // Vínculos de evento para itens que não existem mais são descartados (sem erro).
-    let ids_tarefas: std::collections::HashSet<String> = tarefas.iter().map(|t| t.front_matter.id.clone()).collect();
-    let ids_notas: std::collections::HashSet<String> = notas.iter().map(|n| n.front_matter.id.clone()).collect();
     let memo = db.memo_digest();
     db.digest_invalidar();
 
@@ -723,45 +836,7 @@ pub async fn reindexar_tudo(db: &IndexDb, notes_root: &Path) -> anyhow::Result<R
         }
 
         for item in &eventos {
-            let fm = &item.front_matter;
-            tx.execute(
-                "INSERT OR REPLACE INTO evento (id, caminho_arquivo, titulo, inicio, fim, dia_inteiro, fuso, local, categoria_id, \
-                 visibilidade, rrule, espaco, google_calendar_id, google_event_id, google_etag, google_updated, sync_pendente, \
-                 criado_em, atualizado_em, criado_por, excecoes, recorrencia_extra, excecoes_pendentes, cor) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24)",
-                params![
-                    fm.id,
-                    item.caminho_relativo,
-                    fm.titulo,
-                    fm.inicio.to_rfc3339(),
-                    fm.fim.to_rfc3339(),
-                    fm.dia_inteiro,
-                    fm.fuso,
-                    fm.local,
-                    fm.categoria_id,
-                    fm.visibilidade.como_str(),
-                    fm.rrule,
-                    fm.espaco.to_string(),
-                    fm.google.calendar_id,
-                    fm.google.event_id,
-                    fm.google.etag,
-                    fm.google.updated.map(|d| d.to_rfc3339()),
-                    fm.sync_pendente,
-                    fm.criado_em.to_rfc3339(),
-                    fm.atualizado_em.to_rfc3339(),
-                    fm.criado_por,
-                    excecoes_json(&fm.excecoes),
-                    serde_json::to_string(&fm.recorrencia_extra).unwrap_or_else(|_| "[]".into()),
-                    fm.excecoes.iter().filter(|x| x.sync_pendente).count() as i64,
-                    fm.cor,
-                ],
-            )?;
-            for tarefa_id in fm.tarefas.iter().filter(|t| ids_tarefas.contains(*t)) {
-                tx.execute("INSERT OR IGNORE INTO evento_tarefa (evento_id, tarefa_id) VALUES (?1, ?2)", params![fm.id, tarefa_id])?;
-            }
-            for nota_id in fm.notas.iter().filter(|n| ids_notas.contains(*n)) {
-                tx.execute("INSERT OR IGNORE INTO evento_nota (evento_id, nota_id) VALUES (?1, ?2)", params![fm.id, nota_id])?;
-            }
+            gravar_evento(&tx, item)?;
         }
 
         acumular_contagens_pastas(&mut contagem_pastas);
@@ -791,6 +866,7 @@ pub async fn reindexar_tudo(db: &IndexDb, notes_root: &Path) -> anyhow::Result<R
     .await?;
 
     crate::observabilidade::registrar_reindex("completo", inicio.elapsed());
+    tracing::info!(ms = inicio.elapsed().as_millis() as u64, "reindex completo");
     Ok(resultado(erros))
 }
 

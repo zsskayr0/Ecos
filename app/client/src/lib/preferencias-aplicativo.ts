@@ -12,7 +12,7 @@ export type ColunaArquivos = "tipo" | "tamanho" | "modificado" | "status" | "pri
 export type AltoContraste = "sistema" | "ligado" | "desligado";
 export type FormatoData = "completa" | "curta" | "mdy" | "dmy" | "ymd" | "relativo";
 export type PrioridadePadrao = "baixa" | "media" | "alta";
-export type VisualizacaoTarefasDesktop = "tabela" | "grade" | "kanban" | "matriz";
+export type VisualizacaoTarefasDesktop = "tabela" | "grade" | "board" | "kanban" | "matriz";
 export type VisualizacaoTarefasMobile = "cards" | "lista" | "agrupada";
 import type { ModoTagsPadrao } from "./tags-pasta";
 export type DataNovaTarefa = "nenhuma" | "hoje" | "amanha" | "em7dias";
@@ -108,6 +108,8 @@ export interface PreferenciasAplicativo {
   numerarTitulos: boolean;
   /** Põe um sumário com os títulos no início do PDF da nota (gerado na hora; nada vai para o .md). */
   sumarioNoPdf: boolean;
+  /** No modo página, a primeira letra do texto (se for texto comum, sem título nem negrito) aparece maior e elevada. Desligado por padrão. */
+  notaLetraInicial: boolean;
   /** As listas de tarefas abrem mostrando também as concluídas. */
   mostrarConcluidas: boolean;
   /** Concluídas aparecem só riscadas ou riscadas e em verde. */
@@ -168,6 +170,9 @@ export interface PreferenciasAplicativo {
   notaMargem: MargemPagina;
   /** Canvas (mesa de conexões): parcial — quem lê usa `prefsCanvas()` para completar com os padrões. */
   canvas: Partial<import("./preferencias-canvas").PreferenciasCanvas>;
+  /** Visualizações criadas pela pessoa, compartilhadas entre aparelhos da conta. */
+  visualizacoes: import("./visualizacoes").VisualizacaoPersonalizada[];
+  visualizacoesIniciadas: boolean;
 }
 
 export const CHAVE_PREFERENCIAS_APLICATIVO = "ecos:preferencias-aplicativo:v1";
@@ -201,16 +206,17 @@ export const PADRAO_PREFERENCIAS_APLICATIVO: PreferenciasAplicativo = {
   formatoData: "dmy",
   tarefaPrioridade: "baixa",
   tarefaDuracaoMin: 5,
-  notaAbreEditando: false,
-  notaModoLeitura: "fluido",
   tituloNovoComFocoDesktop: true,
   tituloNovoComFocoCelular: true,
+  notaAbreEditando: false,
+  notaModoLeitura: "fluido",
   notaModoEdicao: "fluido",
   tarefaAbreEditando: true,
   focusPainelRecolhido: true,
   sumarioAbertoAoAbrir: false,
   numerarTitulos: false,
   sumarioNoPdf: false,
+  notaLetraInicial: false,
   mostrarConcluidas: false,
   concluidasEstilo: "riscada",
   visualizacaoTarefasDesktop: "tabela",
@@ -218,9 +224,9 @@ export const PADRAO_PREFERENCIAS_APLICATIVO: PreferenciasAplicativo = {
   capturaEnter: "nota",
   agendaEncaixe: 15,
   agendaContasCofre: true,
+  agendaAtividadeNoDia: false,
   tarefaNovaData: "nenhuma",
   tarefaNovaHorario: "",
-  agendaAtividadeNoDia: false,
   tarefaNovaPasta: "contexto",
   tarefaNovaPastaFixa: "",
   notaNovaPasta: "contexto",
@@ -246,6 +252,8 @@ export const PADRAO_PREFERENCIAS_APLICATIVO: PreferenciasAplicativo = {
   notaPapel: "desligado",
   notaMargem: "normal",
   canvas: {},
+  visualizacoes: [],
+  visualizacoesIniciadas: false,
 };
 
 export function lerPreferenciasAplicativo(): PreferenciasAplicativo {
@@ -269,6 +277,7 @@ export function aplicarPreferenciasAplicativo(preferencias = lerPreferenciasApli
   const movimento = preferencias.reduzirMovimento === "ligado" || (preferencias.reduzirMovimento === "sistema" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
   if (movimento) raiz.setAttribute("data-reduzir-movimento", "true"); else raiz.removeAttribute("data-reduzir-movimento");
   if (preferencias.numerarTitulos) raiz.setAttribute("data-numerar-titulos", "true"); else raiz.removeAttribute("data-numerar-titulos");
+  if (preferencias.notaLetraInicial) raiz.setAttribute("data-letra-inicial", "true"); else raiz.removeAttribute("data-letra-inicial");
 }
 
 export function salvarPreferenciasAplicativo(preferencias: PreferenciasAplicativo) {

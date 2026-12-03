@@ -458,6 +458,16 @@ body::-webkit-scrollbar {
 
 }
 
+.ecos-menu-saindo {
+  animation: ecos-fade-in 140ms ease-in reverse both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ecos-menu-saindo { visibility: hidden; }
+}
+
+html[data-reduzir-movimento="true"] .ecos-menu-saindo { visibility: hidden; }
+
 
 
 /* Drawer: o painel desliza da esquerda para entrar e volta para a esquerda ao sair; o fundo escurece e some junto. */
@@ -730,6 +740,18 @@ html[data-veu-modal] .ecos-focus-veu { backdrop-filter:none; -webkit-backdrop-fi
 
   to { opacity: 0; transform: scale(0.985); }
 
+}
+
+/* Aba oculta do workspace: continua com layout guardado (content-visibility) em vez de display:none. Com display:none,
+   mostrar a aba de novo refazia o layout da árvore inteira (Tarefas: ~9 mil nós, ~70 ms + pintura) a cada troca.
+   O atributo `hidden` continua lá para quem pergunta `closest("[hidden]")`; fora do fluxo, sem foco nem clique. */
+.ecos-aba-conteudo[hidden] {
+  display: block;
+  position: absolute;
+  inset: 0;
+  content-visibility: hidden;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .ecos-conteudo-saindo {
@@ -1306,3 +1328,16 @@ html[data-reduzir-movimento] .ecos-vidro, html[data-reduzir-movimento] .ecos-vid
 @media (prefers-reduced-motion: reduce) { .ecos-aviso[data-estado] { animation: none; } .ecos-aviso[data-estado="saindo"] { opacity: 0; } }
 html[data-reduzir-movimento] .ecos-aviso[data-estado] { animation: none; }
 html[data-reduzir-movimento] .ecos-aviso[data-estado="saindo"] { opacity: 0; }
+
+/* Letra inicial elevada: só no modo página, só se ligada nas preferências, e só na 1ª letra de um texto comum (a marca vem do editor). */
+html[data-letra-inicial] [data-corpo-editor][data-modo-pagina] .cm-letra-inicial {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 2.6em;
+  font-weight: 600;
+  /* Sem altura de linha própria: a letra sobe acima da primeira linha em vez de empurrar o texto para baixo. */
+  line-height: 0;
+  margin-right: 0.04em;
+}
+html[data-letra-inicial] [data-corpo-editor][data-modo-pagina] .cm-line:has(> .cm-letra-inicial) {
+  padding-top: 0.9em;
+}

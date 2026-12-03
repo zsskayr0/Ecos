@@ -120,6 +120,20 @@ mod tests {
         titulo: String,
     }
 
+    /// Caso real: arquivo vindo de outro editor com `tags:` sem valor (vira `null` no YAML). A nota era rejeitada e
+    /// sumia do app; agora a lista vazia vale, e um texto solto vale como lista de um item.
+    #[test]
+    fn listas_do_front_matter_aceitam_valor_vazio_e_texto_solto() {
+        let base = "id: 01J1\ntitulo: Zs'Skayr\ncriado_em: 2026-01-01T00:00:00Z\natualizado_em: 2026-01-01T00:00:00Z\nespaco: pessoal\n";
+        let nota = |extra: &str| parse::<crate::types::NotaFrontMatter>(&format!("---\n{base}{extra}---\nCorpo\n")).map(|d| (d.front_matter.tags, d.front_matter.aliases));
+        assert_eq!(nota("tags: \ncoverImage: \n").unwrap(), (vec![], vec![]));
+        assert_eq!(nota("tags:\naliases:\n").unwrap(), (vec![], vec![]));
+        assert_eq!(nota("tags: projeto\n").unwrap().0, vec!["projeto".to_string()]);
+        assert_eq!(nota("tags:\n  - a\n  -\n  - b\n").unwrap().0, vec!["a".to_string(), "b".to_string()]);
+        let tarefa = parse::<crate::types::TarefaFrontMatter>(&format!("---\n{base}status: pendente\ntags:\nsubtarefas:\ntempo:\n---\n")).unwrap();
+        assert!(tarefa.front_matter.tags.is_empty() && tarefa.front_matter.subtarefas.is_empty() && tarefa.front_matter.tempo.is_empty());
+    }
+
     #[test]
     fn parse_basico_preserva_corpo() {
         let src = "---\nid: 01J1\ntitulo: \"Teste\"\n---\nCorpo com [[wikilink]] e - [ ] checkbox\n";

@@ -13,7 +13,7 @@ use super::crypto::Cofre;
 use super::google::{self, EventoGoogle, GoogleErro};
 use super::problemas;
 use crate::config::GoogleConfig;
-use crate::db::reindex::reindexar_tudo;
+use crate::db::reindex_incremental::{reindexar_itens, relativo, Mudanca};
 use crate::eventos_fs;
 use crate::state::AppState;
 use chrono::{DateTime, Duration, NaiveDate, SecondsFormat, TimeZone, Utc};
@@ -112,6 +112,22 @@ impl From<crate::error::AppError> for SyncErro {
 }
 
 type R<T> = Result<T, SyncErro>;
+
+/// Reindexa só os arquivos de evento que o sync escreveu ou tirou do lugar. Antes cada ciclo com mudança fazia o
+/// reindex completo (a árvore toda pelo disco das notas). Repetidos são ignorados; o incremental cai no completo
+/// sozinho se algo fugir do previsto.
+async fn reindexar_eventos(state: &AppState, mudancas: &[Mudanca]) -> R<()> {
+    let mut vistos = std::collections::HashSet::new();
+    let unicas: Vec<Mudanca> = mudancas
+        .iter()
+        .filter(|m| vistos.insert(match m { Mudanca::Escrito(c) => (true, c.clone()), Mudanca::Removido(c) => (false, c.clone()) }))
+        .cloned()
+        .collect();
+    if !unicas.is_empty() {
+        reindexar_itens(&state.db, &state.config.notes_root, &unicas).await?;
+    }
+    Ok(())
+}
 
 struct Linha {
     calendar_id: Option<String>,
@@ -437,7 +453,7 @@ async fn aplicar(state: &AppState, usuario_id: &str, eventos: &[EventoGoogle], f
         ultimo.insert(e.id.as_str(), i);
     }
 
-    let mut mudou = false;
+    let mut mudancas: Vec<Mudanca> = Vec::new();
     let mut excecoes: Vec<&EventoGoogle> = Vec::new();
     for (i, ev) in eventos.iter().enumerate() {
         if ultimo.get(ev.id.as_str()) != Some(&i) {
@@ -455,7 +471,7 @@ async fn aplicar(state: &AppState, usuario_id: &str, eventos: &[EventoGoogle], f
             if let Some(l) = local {
                 crate::routes::lixeira::mover(state, &l.caminho, "evento", &l.titulo, std::path::Path::new(""))?;
                 resumo.removidos += 1;
-                mudou = true;
+                mudancas.push(Mudanca::Removido(l.caminho.clone()));
             }
             continue;
         }
@@ -495,7 +511,7 @@ async fn aplicar(state: &AppState, usuario_id: &str, eventos: &[EventoGoogle], f
                 let caminho = naming::caminho_sem_colisao(&dir, &naming::sanitizar_nome_arquivo(&fm.titulo), "md");
                 crate::eventos_fs::escrever_se_mudou(&caminho, frontmatter::serialize(&fm, &conv.descricao)?)?;
                 resumo.criados += 1;
-                mudou = true;
+                mudancas.push(Mudanca::Escrito(relativo(&state.config.notes_root, &caminho)));
             }
             Some(l) => {
                 if l.etag.is_some() && l.etag == ev.etag {
@@ -538,25 +554,25 @@ async fn aplicar(state: &AppState, usuario_id: &str, eventos: &[EventoGoogle], f
                     let destino = naming::caminho_sem_colisao(&pai, &naming::sanitizar_nome_arquivo(&fm.titulo), "md");
                     crate::eventos_fs::escrever_se_mudou(&destino, conteudo)?;
                     std::fs::remove_file(&atual)?;
+                    mudancas.push(Mudanca::Escrito(relativo(&state.config.notes_root, &destino)));
+                    mudancas.push(Mudanca::Removido(l.caminho.clone()));
                 } else {
                     crate::eventos_fs::escrever_se_mudou(&atual, conteudo)?;
+                    mudancas.push(Mudanca::Escrito(l.caminho.clone()));
                 }
-                mudou = true;
             }
         }
     }
-    if mudou {
-        reindexar_tudo(&state.db, &state.config.notes_root).await?;
-    }
+    reindexar_eventos(state, &mudancas).await?;
 
     // Segunda passada: as séries (e o índice delas) já existem, então dá para pendurar as exceções nelas.
-    let mut mudou_excecoes = false;
+    let mut series_alteradas: Vec<Mudanca> = Vec::new();
     for ev in excecoes {
-        mudou_excecoes |= aplicar_excecao(state, usuario_id, ev, fuso, calendar_id, &mut resumo).await?;
+        if let Some(caminho) = aplicar_excecao(state, usuario_id, ev, fuso, calendar_id, &mut resumo).await? {
+            series_alteradas.push(Mudanca::Escrito(caminho));
+        }
     }
-    if mudou_excecoes {
-        reindexar_tudo(&state.db, &state.config.notes_root).await?;
-    }
+    reindexar_eventos(state, &series_alteradas).await?;
     Ok(resumo)
 }
 
@@ -572,11 +588,11 @@ fn original_da(ev: &EventoGoogle, fuso_calendario: &str) -> Option<DateTime<Utc>
 
 /// Uma ocorrência remarcada, editada ou cancelada no Google entra na série (`excecoes:` do `.md`), só com o que mudou.
 /// Mesmo critério de conflito das outras: edição local pendente e mais nova que a do Google é mantida.
-async fn aplicar_excecao(state: &AppState, usuario_id: &str, ev: &EventoGoogle, fuso: &str, calendar_id: &str, resumo: &mut ResumoSync) -> R<bool> {
-    let Some(mestre_id) = ev.recurring_event_id.as_deref() else { return Ok(false) };
+async fn aplicar_excecao(state: &AppState, usuario_id: &str, ev: &EventoGoogle, fuso: &str, calendar_id: &str, resumo: &mut ResumoSync) -> R<Option<String>> {
+    let Some(mestre_id) = ev.recurring_event_id.as_deref() else { return Ok(None) };
     let (Some(local), Some(original)) = (achar_local(state, usuario_id, mestre_id, None).await?, original_da(ev, fuso)) else {
         resumo.excecoes_ignoradas += 1;
-        return Ok(false);
+        return Ok(None);
     };
     let arquivo = state.config.notes_root.join(&local.caminho);
     let doc = frontmatter::parse::<EventoFrontMatter>(&std::fs::read_to_string(&arquivo)?)?;
@@ -588,14 +604,14 @@ async fn aplicar_excecao(state: &AppState, usuario_id: &str, ev: &EventoGoogle, 
         let atual = &mut fm.excecoes[i];
         if atual.google.etag.is_some() && atual.google.etag == ev.etag {
             resumo.inalterados += 1;
-            return Ok(false);
+            return Ok(None);
         }
         if atual.sync_pendente && atualizado.is_some_and(|g| g < atual.atualizado_em) {
             // Vale a edição local; só guardamos o etag novo para o envio não tomar 412.
             atual.google.etag = ev.etag.clone();
             resumo.conflitos_mantidos_locais += 1;
             crate::eventos_fs::escrever_se_mudou(&arquivo, frontmatter::serialize(&fm, &corpo)?)?;
-            return Ok(true);
+            return Ok(Some(local.caminho.clone()));
         }
     }
 
@@ -614,7 +630,7 @@ async fn aplicar_excecao(state: &AppState, usuario_id: &str, ev: &EventoGoogle, 
     if !nova.cancelada {
         let Some(conv) = converter(ev, fuso) else {
             resumo.excecoes_ignoradas += 1;
-            return Ok(false);
+            return Ok(None);
         };
         // Só o que difere da série: o resto continua herdando dela (uma edição posterior da série vale para essas ocorrências).
         // (Duração igual à da série = sem `fim` próprio, mesmo que o início tenha sido remarcado.)
@@ -643,7 +659,7 @@ async fn aplicar_excecao(state: &AppState, usuario_id: &str, ev: &EventoGoogle, 
     fm.excecoes.sort_by_key(|x| x.original);
     crate::eventos_fs::escrever_se_mudou(&arquivo, frontmatter::serialize(&fm, &corpo)?)?;
     resumo.excecoes_aplicadas += 1;
-    Ok(true)
+    Ok(Some(local.caminho))
 }
 
 // ---------------------------------------------------------------------
@@ -932,7 +948,7 @@ async fn enviar(state: &AppState, cfg: &GoogleConfig, usuario_id: &str, access: 
             Ok(v)
         })
         .await?;
-    let mut mudou = false;
+    let mut mudancas: Vec<Mudanca> = Vec::new();
     let mut interrompido: Option<GoogleErro> = None;
     for rel in arquivos {
         let arquivo = state.config.notes_root.join(&rel);
@@ -960,7 +976,7 @@ async fn enviar(state: &AppState, cfg: &GoogleConfig, usuario_id: &str, access: 
         // O que já foi enviado é gravado mesmo se uma falha interrompeu o resto.
         if alterou {
             crate::eventos_fs::escrever_se_mudou(&arquivo, frontmatter::serialize(&fm, &corpo)?)?;
-            mudou = true;
+            mudancas.push(Mudanca::Escrito(rel.clone()));
         }
         match erro {
             None => {}
@@ -983,9 +999,7 @@ async fn enviar(state: &AppState, cfg: &GoogleConfig, usuario_id: &str, access: 
         resumo.problemas_abertos = abertos as usize;
     }
     // O que já foi enviado precisa entrar no índice mesmo se o ciclo terminou por uma falha no meio.
-    if mudou {
-        reindexar_tudo(&state.db, &state.config.notes_root).await?;
-    }
+    reindexar_eventos(state, &mudancas).await?;
     match interrompido {
         Some(e) => Err(e.into()),
         None => Ok(()),
@@ -1042,9 +1056,8 @@ pub async fn desvincular_eventos(state: &AppState, usuario_id: &str, calendar_id
         });
         crate::eventos_fs::escrever_se_mudou(&arquivo, frontmatter::serialize(&fm, &doc.body)?)?;
     }
-    if !caminhos.is_empty() {
-        reindexar_tudo(&state.db, &state.config.notes_root).await?;
-    }
+    let mudancas: Vec<Mudanca> = caminhos.iter().cloned().map(Mudanca::Escrito).collect();
+    reindexar_eventos(state, &mudancas).await?;
     Ok(caminhos.len())
 }
 
@@ -1148,7 +1161,7 @@ pub async fn resolver_item(state: &AppState, usuario_id: &str, evento_id: &str, 
             // Mais novo que o do Google, para o pull do mesmo ciclo não o sobrescrever antes do envio.
             fm.atualizado_em = Utc::now();
             std::fs::write(&arquivo, frontmatter::serialize(&fm, &corpo)?)?;
-            reindexar_tudo(&state.db, &state.config.notes_root).await?;
+            reindexar_eventos(state, &[Mudanca::Escrito(relativo(&state.config.notes_root, &arquivo))]).await?;
         }
         Resolucao::Desvincular => {
             fm.google = GoogleRef::default();
@@ -1159,7 +1172,7 @@ pub async fn resolver_item(state: &AppState, usuario_id: &str, evento_id: &str, 
                 e.google = GoogleRef::default();
             }
             std::fs::write(&arquivo, frontmatter::serialize(&fm, &corpo)?)?;
-            reindexar_tudo(&state.db, &state.config.notes_root).await?;
+            reindexar_eventos(state, &[Mudanca::Escrito(relativo(&state.config.notes_root, &arquivo))]).await?;
         }
         Resolucao::ManterGoogle | Resolucao::ManterAmbos => {
             let event_id = fm.google.event_id.clone().ok_or(SyncErro::SemVinculo)?;
@@ -1180,6 +1193,7 @@ pub async fn resolver_item(state: &AppState, usuario_id: &str, evento_id: &str, 
                 }
                 outro => outro?,
             };
+            let mut mudancas: Vec<Mudanca> = Vec::new();
             if como == Resolucao::ManterAmbos {
                 let mut copia = fm.clone();
                 copia.id = new_id();
@@ -1194,6 +1208,7 @@ pub async fn resolver_item(state: &AppState, usuario_id: &str, evento_id: &str, 
                 let pai = arquivo.parent().map(|p| p.to_path_buf()).ok_or(SyncErro::ItemNaoEncontrado)?;
                 let destino = naming::caminho_sem_colisao(&pai, &naming::sanitizar_nome_arquivo(&copia.titulo), "md");
                 std::fs::write(&destino, frontmatter::serialize(&copia, &corpo)?)?;
+                mudancas.push(Mudanca::Escrito(relativo(&state.config.notes_root, &destino)));
             }
             // Limpa a pendência e o etag para a versão do Google ser aplicada por cima (inclusive se o etag for igual).
             fm.sync_pendente = false;
@@ -1202,8 +1217,9 @@ pub async fn resolver_item(state: &AppState, usuario_id: &str, evento_id: &str, 
                 e.sync_pendente = false;
             }
             std::fs::write(&arquivo, frontmatter::serialize(&fm, &corpo)?)?;
+            mudancas.push(Mudanca::Escrito(relativo(&state.config.notes_root, &arquivo)));
             // O `aplicar` decide pelo índice (etag e pendência): ele precisa já refletir o arquivo limpo.
-            reindexar_tudo(&state.db, &state.config.notes_root).await?;
+            reindexar_eventos(state, &mudancas).await?;
             aplicar(state, usuario_id, &[ev], &fuso, &calendar_id).await?;
         }
     }

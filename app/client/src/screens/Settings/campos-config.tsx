@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { ChevronDown, ChevronLeft, type LucideIcon } from "lucide-react";
 import { GrupoDeslizante } from "@/components/common/GrupoDeslizante";
@@ -73,6 +73,15 @@ export function CampoHora({ valor, onChange, label, desabilitado = false }: { va
 /** Preferências do aplicativo com gravação imediata (e aviso às telas que as usam). */
 export function usePreferencias(): [PreferenciasAplicativo, (patch: Partial<PreferenciasAplicativo>) => void] {
   const [prefs, setPrefs] = useState(lerPreferenciasAplicativo);
-  const alterar = (patch: Partial<PreferenciasAplicativo>) => setPrefs((atual) => { const proxima = { ...atual, ...patch }; salvarPreferenciasAplicativo(proxima); return proxima; });
+  useEffect(() => {
+    const atualizar = (evento: Event) => setPrefs((evento as CustomEvent<PreferenciasAplicativo>).detail);
+    window.addEventListener("ecos:preferencias-aplicativo", atualizar);
+    return () => window.removeEventListener("ecos:preferencias-aplicativo", atualizar);
+  }, []);
+  function alterar(patch: Partial<PreferenciasAplicativo>) {
+    const proxima = { ...lerPreferenciasAplicativo(), ...patch };
+    salvarPreferenciasAplicativo(proxima);
+    setPrefs(proxima);
+  }
   return [prefs, alterar];
 }

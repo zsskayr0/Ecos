@@ -11,6 +11,13 @@ describe("sumário", () => {
     expect(numerarTitulos(t)).toEqual(["1", "1.1", "1.1.1", "1.2", "2"]);
     expect(numerarTitulos([{ nivel: 2 }, { nivel: 4 }])).toEqual(["1", "1.1.1"]);
   });
+  it("não numera por cima de título que já tem número", () => {
+    const t = extrairTitulos("# 1. Intro\n## 1.1 Contexto\n## Escopo\n# 2024 em revisão\n# 3) Fim");
+    expect(numerarTitulos(t)).toEqual(["", "", "1.2", "2", ""]);
+    const html = renderToStaticMarkup(createElement(ReactMarkdown, { remarkPlugins: [remarkSumario({ numerar: true })] }, "# 2.2 Critérios\n\n# Outro"));
+    expect(html).toContain(">2.2 Critérios<");
+    expect(html).toContain(">2 Outro<");
+  });
   it("põe o sumário no início quando pedido e numera", () => {
     const html = renderToStaticMarkup(createElement(ReactMarkdown, { remarkPlugins: [remarkSumario({ numerar: true, sumario: true })] }, "# Um\n\n## Dois"));
     expect(html.indexOf("ecos-sumario")).toBeLessThan(html.indexOf("<h1"));

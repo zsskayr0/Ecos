@@ -422,7 +422,25 @@ async function reqBlob(path: string, tentouRenovar = false): Promise<Blob | null
   return resp.blob();
 }
 
-const get = <T>(path: string) => req<T>(path);
+/**
+ * GETs idênticos em voo viram um só pedido. Telas montadas juntas (nota aberta + Conexões + editor, Agenda + Timeline
+ * + mês) pediam a mesma URL 2 a 5 vezes ao mesmo tempo. Quem chega depois recebe uma cópia, para que uma tela que
+ * altere a resposta (ordenar no lugar, por exemplo) não mexa na de outra.
+ * Só junta pedidos que começaram há pouco: um pedido travado não pode prender o "Tentar de novo" de uma tela.
+ */
+const JANELA_PEDIDO_COMPARTILHADO_MS = 1000;
+const getsEmVoo = new Map<string, { pedido: Promise<unknown> }>();
+const get = <T>(path: string): Promise<T> => {
+  const emVoo = getsEmVoo.get(path);
+  if (emVoo) return (emVoo.pedido as Promise<T>).then((v) => (v && typeof v === "object" ? structuredClone(v) : v));
+  const entrada: { pedido: Promise<unknown> } = { pedido: Promise.resolve() };
+  const largar = () => { if (getsEmVoo.get(path) === entrada) getsEmVoo.delete(path); };
+  const pedido: Promise<T> = req<T>(path).finally(largar);
+  entrada.pedido = pedido;
+  getsEmVoo.set(path, entrada);
+  setTimeout(largar, JANELA_PEDIDO_COMPARTILHADO_MS);
+  return pedido;
+};
 const post = <T>(path: string, data?: unknown) => req<T>(path, { method: "POST", body: data !== undefined ? JSON.stringify(data) : undefined });
 const put = <T>(path: string, data?: unknown) => req<T>(path, { method: "PUT", body: data !== undefined ? JSON.stringify(data) : undefined });
 const patch = <T>(path: string, data?: unknown) => req<T>(path, { method: "PATCH", body: data !== undefined ? JSON.stringify(data) : undefined });
@@ -440,6 +458,20 @@ function qs(params: Record<string, string | number | boolean | undefined | null>
 export interface Pagina<T> {
   items: T[];
   next_cursor: string | null;
+}
+
+export async function listarTodasAsPaginas<T>(listar: (cursor?: string) => Promise<Pagina<T>>, ativo = () => true): Promise<T[]> {
+  const itens: T[] = [];
+  const vistos = new Set<string>();
+  let cursor: string | undefined;
+  while (ativo()) {
+    const pagina = await listar(cursor);
+    itens.push(...pagina.items);
+    if (!pagina.next_cursor || vistos.has(pagina.next_cursor)) break;
+    cursor = pagina.next_cursor;
+    vistos.add(cursor);
+  }
+  return itens;
 }
 
 // --- Auth & Profile (section 11.1/11.2) -----------------------------------
@@ -677,7 +709,7 @@ function enviarKeepalive(path: string, method: "PATCH" | "POST", corpo: string |
 
 export const notas = {
   arquivar: (id: string, arquivada: boolean) => patch<{ id: string; arquivada: boolean }>(`/notas/${id}/arquivada`, { arquivada }),
-  listar: (params: { pasta?: string; espaco?: string; tag?: string; cursor?: string; limit?: number } = {}) =>
+  listar: (params: { pasta?: string; todas_as_pastas?: boolean; espaco?: string; tag?: string; cursor?: string; limit?: number } = {}) =>
     get<Pagina<NotaResumo>>(`/notas${qs(params)}`),
   obter: (id: string) =>
     get<NotaDetalhe>(`/notas/${id}`),
@@ -1471,7 +1503,8 @@ export interface PreferenciasAplicativoApi {
 
 export const preferenciasAplicativoApi = {
   obter: () => get<PreferenciasAplicativoApi>("/me/preferencias/aplicativo"),
-  salvar: (dados: Record<string, unknown>) => put<PreferenciasAplicativoApi>("/me/preferencias/aplicativo", { dados }),
+  salvar: (dados: Record<string, unknown>, visualizacoes?: Record<string, unknown>) =>
+    put<PreferenciasAplicativoApi>("/me/preferencias/aplicativo", { dados, visualizacoes }),
 };
 
 export const equipes = {
@@ -1533,6 +1566,14 @@ export function agendarPreparacaoOffline(espacos: string[]): void {
   else setTimeout(executar, 5_000);
 }
 
+/** Espera o navegador ficar ocioso e a tela atual não ter GETs em andamento (com teto, para nunca travar a preparação). */
+async function vezDaPreparacao(): Promise<void> {
+  const ric = (globalThis as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+  const ocioso = () => new Promise<void>((ok) => { if (typeof ric === "function") ric(() => ok(), { timeout: 2_000 }); else setTimeout(ok, 0); });
+  for (let i = 0; i < 20 && getsEmVoo.size > 0; i += 1) await new Promise((ok) => setTimeout(ok, 250));
+  await ocioso();
+}
+
 /** Atualiza silenciosamente o conjunto que permite navegar e trabalhar quando o servidor ficar inacessível. */
 export function prepararConteudoOffline(todosEspacos: string[]): Promise<void> {
   if (preparacaoOffline) return preparacaoOffline;
@@ -1552,21 +1593,27 @@ export function prepararConteudoOffline(todosEspacos: string[]): Promise<void> {
     const inicio = new Date(hoje); inicio.setDate(inicio.getDate() - 90);
     const fim = new Date(hoje); fim.setDate(fim.getDate() + 180);
     const data = (valor: Date) => valor.toISOString().slice(0, 10);
-    const tarefasPreparacao: Promise<unknown>[] = espacos.flatMap((espaco) => [
-      carregarPaginas((cursor) => notas.listar({ espaco, cursor, limit: 200 })),
-      carregarPaginas((cursor) => tarefas.listar({ espaco, cursor, limit: 200 })),
-      pastas.listar({ tipo: "nota", espaco, recursivo: true }),
-      pastas.listar({ tipo: "tarefa", espaco, recursivo: true }),
-      eventos.listar({ de: inicio.toISOString(), ate: fim.toISOString(), espaco, limit: 500 }),
+    // Um passo por vez, cada um só quando a tela não tem pedidos em andamento. Antes saíam ~24 pedidos juntos com a
+    // Home (que esperava ~175 ms a mais).
+    const passos: (() => Promise<unknown>)[] = espacos.flatMap((espaco) => [
+      () => carregarPaginas((cursor) => notas.listar({ espaco, cursor, limit: 200 })),
+      () => carregarPaginas((cursor) => tarefas.listar({ espaco, cursor, limit: 200 })),
+      () => pastas.listar({ tipo: "nota", espaco, recursivo: true }),
+      () => pastas.listar({ tipo: "tarefa", espaco, recursivo: true }),
+      () => eventos.listar({ de: inicio.toISOString(), ate: fim.toISOString(), espaco, limit: 500 }),
     ]);
-    tarefasPreparacao.push(
-      rotina.listar(),
-      equipes.listarMinhas(),
-      agenda.blocos({ data_de: data(inicio), data_ate: data(fim), tz: -hoje.getTimezoneOffset() }),
+    passos.push(
+      () => rotina.listar(),
+      () => equipes.listarMinhas(),
+      () => agenda.blocos({ data_de: data(inicio), data_ate: data(fim), tz: -hoje.getTimezoneOffset() }),
     );
-    const resultados = await Promise.allSettled(tarefasPreparacao);
+    let tudoChegou = true;
+    for (const passo of passos) {
+      await vezDaPreparacao();
+      try { await passo(); } catch { tudoChegou = false; }
+    }
     // Só vale o carimbo se tudo chegou; uma falha tenta de novo na próxima abertura.
-    if (resultados.every((r) => r.status === "fulfilled")) marcarPreparado(espacos, agora);
+    if (tudoChegou) marcarPreparado(espacos, agora);
   })().finally(() => { preparacaoOffline = null; });
   return preparacaoOffline;
 }
@@ -1996,7 +2043,7 @@ export const vault = {
   /** Apaga todas as transações, categorias e contas. O servidor tira um backup de segurança antes. */
   resetar: () => post<{ ok: true; backup_de_seguranca: string | null }>("/vault/reset", { confirm: FRASE_RESET_COFRE }),
   ativar: (senha: string) => post<{ ok: true }>("/vault/ativar", { senha }),
-  desbloquear: (senha: string) => post<{ ok: true }>("/vault/desbloquear", { senha }),
+  desbloquear: (senha: string) => post<{ ok: true }>("/vault/desbloquear", { senha }).then((r) => { window.dispatchEvent(new Event("ecos:cofre-desbloqueado")); return r; }),
   bloquear: () => { window.dispatchEvent(new Event("ecos:bloqueio-manual")); window.dispatchEvent(new Event("ecos:cofre-bloqueado")); return post<{ ok: true }>("/vault/bloquear"); },
   /** Escolhas da pessoa neste Cofre (por pessoa, não por equipe): conta padrão e ordem de contas e categorias. */
   preferencias: {

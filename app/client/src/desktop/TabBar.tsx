@@ -21,6 +21,10 @@ export function TabBar({ pane }: { pane: Pane }) {
   // Posição (entre as abas que sobram, sem a arrastada) onde a aba cairia nesta barra; `null` se o alvo é outro lugar.
   const indiceAlvo = arrastando && alvo?.tipo === "aba" && alvo.paneId === pane.id ? alvo.indice : null;
   const semArrastada = pane.tabs.filter((t) => t.id !== arrastando?.tabId);
+  // Reordenar dentro desta barra: a aba acompanha o ponteiro e as vizinhas deslizam (com um leve desfoque), como nas abas das visualizações.
+  const deslizando = arrastando?.paneId === pane.id && alvo?.tipo === "aba" && alvo.paneId === pane.id;
+  const origemIdx = deslizando ? pane.tabs.findIndex((t) => t.id === arrastando?.tabId) : -1;
+  const larguraArrastada = deslizando && origemIdx >= 0 ? (document.querySelector<HTMLElement>(`[data-tab-id="${arrastando!.tabId}"]`)?.offsetWidth ?? 0) + 6 : 0;
 
   const barra = (
     <div
@@ -33,7 +37,15 @@ export function TabBar({ pane }: { pane: Pane }) {
         {pane.tabs.map((tab) => {
           const ativa = tab.id === pane.activeTabId;
           const Icone = moduloDaRota(tab.path).icone;
-          const marcadorAntes = indiceAlvo !== null && arrastando?.tabId !== tab.id && semArrastada.findIndex((t) => t.id === tab.id) === indiceAlvo;
+          const indiceDaAba = pane.tabs.findIndex((t) => t.id === tab.id);
+          const destinoIdx = deslizando && alvo?.tipo === "aba" ? alvo.indice : -1;
+          const arrastadaAgora = deslizando && indiceDaAba === origemIdx;
+          let deslocamentoX = 0;
+          if (deslizando && origemIdx >= 0) {
+            if (!arrastadaAgora && origemIdx < indiceDaAba && indiceDaAba <= destinoIdx) deslocamentoX = -larguraArrastada;
+            else if (!arrastadaAgora && destinoIdx <= indiceDaAba && indiceDaAba < origemIdx) deslocamentoX = larguraArrastada;
+          }
+          const marcadorAntes = !deslizando && indiceAlvo !== null && arrastando?.tabId !== tab.id && semArrastada.findIndex((t) => t.id === tab.id) === indiceAlvo;
           const titulo = tab.title || tituloDaRota(tab.path);
           return (
             <div
@@ -86,12 +98,13 @@ export function TabBar({ pane }: { pane: Pane }) {
                 }
               }}
               onClick={() => dispatch({ type: "activate-tab", paneId: pane.id, tabId: tab.id })}
+              style={deslizando && !arrastadaAgora && deslocamentoX ? { transform: `translate3d(${deslocamentoX}px,0,0)` } : undefined}
               className={`group relative flex max-w-[200px] cursor-pointer touch-none select-none items-center gap-2 border px-3 transition-colors ${fechando.includes(tab.id) ? "ecos-aba-saindo" : ""} ${
                 naBarra
                   // Na barra do topo a guia ativa repete o realce do item ativo do menu lateral (bg-surface-2); as outras só ganham fundo ao passar o mouse.
                   ? `h-8 rounded-lg border-transparent text-[13px] ${ativa ? "bg-surface-3 font-medium text-text-primary" : "text-text-muted hover:bg-surface-2 hover:text-text-secondary"}`
                   : `rounded-xl text-xs ${ativa ? "border-border bg-surface-2 text-text-primary shadow-sm" : "border-transparent bg-surface-1 text-text-muted hover:bg-surface-2 hover:text-text-secondary"}`
-              } ${arrastando?.tabId === tab.id ? "opacity-40" : ""}`}
+              } ${deslizando ? (arrastadaAgora ? "z-20 cursor-grabbing shadow-nav" : "transition-[transform,opacity] duration-200 ease-out motion-reduce:transition-none opacity-70") : arrastando?.tabId === tab.id ? "opacity-40" : ""}`}
             >
               {marcadorAntes && <span className="absolute -left-1 inset-y-1 w-0.5 rounded-full bg-cyan" />}
               <Icone size={13} strokeWidth={1.75} className="shrink-0" />

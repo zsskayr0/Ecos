@@ -386,6 +386,15 @@ function montarDecoracoes(view: EditorView): DecorationSet {
     // Só encolhe a partir da 2ª linha vazia seguida: uma linha em branco mantém a altura e dá espaço visível.
     if (!l.length && n > 1 && !state.doc.line(n - 1).length && !ativas.has(n) && !emCodigo.has(n) && n < state.doc.lines) decos.push(Decoration.line({ class: "cm-vazia" }).range(l.from));
     if (emCodigo.has(n)) continue;
+    if (n === 1 && /^\p{L}/u.test(l.text)) {
+      // Letra inicial (só estilizada no modo página, se ligada nas preferências): a 1ª linha precisa ser texto comum.
+      // Começar por letra já exclui título `#`, lista, citação, tabela e negrito; falta o título Setext (linha + `===`).
+      let comum = true;
+      for (let no: ReturnType<ReturnType<typeof syntaxTree>["resolveInner"]> | null = syntaxTree(state).resolveInner(l.from, 1); no; no = no.parent) {
+        if (/^(SetextHeading|ATXHeading|FencedCode|CodeBlock|StrongEmphasis|Emphasis|Link|Image|HTMLBlock|Table|Blockquote|ListItem)/.test(no.name)) { comum = false; break; }
+      }
+      if (comum) decos.push(Decoration.mark({ class: "cm-letra-inicial" }).range(l.from, l.from + String.fromCodePoint(l.text.codePointAt(0)!).length));
+    }
     if (NOTA_DEF.test(l.text)) linha(l.from, "cm-nota-def");
     if (QUEBRA_PAGINA.test(l.text)) linha(l.from, ativas.has(n) ? "cm-quebra-pagina cm-quebra-ativa" : "cm-quebra-pagina");
     if (l.text.includes("==")) {

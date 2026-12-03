@@ -60,7 +60,7 @@ export function LeituraComTinta({ notaId, corpo, modo, aoCarregar }: { notaId: s
       resolverImagem={(src) => resolverSrcImagem(src, notaId, "nota")} aoAbrirWikilink={abrirWikilink} />
   );
   return (
-    <div ref={raiz} className="min-w-0 ecos-grade" data-trilho={temTrilho ? "" : undefined} style={{ background: "var(--ecos-folha, rgb(var(--ecos-surface-1-rgb)))", ...(temTinta || modo === "pagina" ? { "--ecos-linha-nota": `${linhaPx}px` } as CSSProperties : estiloTextoNota(prefsNota, 16)) }}>
+    <div ref={raiz} className="min-w-0 ecos-grade" data-trilho={temTrilho ? "" : undefined} style={{ background: "var(--ecos-folha, rgb(var(--ecos-surface-1-rgb)))", ...(temTinta || modo === "pagina" ? { touchAction: "pan-x pan-y" } : {}), ...(temTinta || modo === "pagina" ? { "--ecos-linha-nota": `${linhaPx}px` } as CSSProperties : estiloTextoNota(prefsNota, 16)) }}>
       <OutlineTitulos corpo={corpo} view={view} raiz={raiz} />
       <IrParaTrecho itemId={notaId} corpo={corpo} view={view} raiz={raiz} />
       {!tinta.carregado

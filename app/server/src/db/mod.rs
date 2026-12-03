@@ -10,13 +10,13 @@ use rusqlite::Connection;
 use rusqlite_migration::{Migrations, M};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 /// Quantidade de migrations conhecidas por este binário — usada pro gate de
 /// versão da seção 3.4 ("o app recusa iniciar se a versão do binário for
 /// menor que a versão de schema já aplicada").
-const SCHEMA_VERSION_CONHECIDA: i64 = 36;
+const SCHEMA_VERSION_CONHECIDA: i64 = 38;
 
 fn migrations() -> Migrations<'static> {
     Migrations::new(vec![
@@ -56,6 +56,8 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!("../../migrations/0033_nota_arquivada_up.sql")).down(include_str!("../../migrations/0033_nota_arquivada_down.sql")),
         M::up(include_str!("../../migrations/0034_preferencia_aplicativo_up.sql")).down(include_str!("../../migrations/0034_preferencia_aplicativo_down.sql")),
         M::up(include_str!("../../migrations/0035_canvas_posicao_up.sql")).down(include_str!("../../migrations/0035_canvas_posicao_down.sql")),
+        M::up(include_str!("../../migrations/0036_tarefa_resumo_cartao_up.sql")).down(include_str!("../../migrations/0036_tarefa_resumo_cartao_down.sql")),
+        M::up(include_str!("../../migrations/0037_tamanho_bytes_up.sql")).down(include_str!("../../migrations/0037_tamanho_bytes_down.sql")),
     ])
 }
 
@@ -72,6 +74,8 @@ struct Interno {
     /// Pequeno pool de leitores; vazio quando não deu para abrir (aí a leitura usa a conexão de escrita).
     leitores: Vec<Mutex<Connection>>,
     proximo: AtomicUsize,
+    /// Avisa quem espera um leitor que um ficou livre (o primeiro livre serve, não um fixo).
+    leitor_liberado: (Mutex<()>, Condvar),
     /// Resumo (SHA-256) do que a última reindexação completa gravou; `None` = desconhecido (boot ou em andamento).
     digest_aplicado: Arc<Mutex<Option<[u8; 32]>>>,
     /// Arquivos que o próprio servidor acabou de escrever/remover (caminho relativo -> estado e momento): o índice já
@@ -122,7 +126,7 @@ impl IndexDb {
                 }
             }
         }
-        Ok(Self(Arc::new(Interno { escrita: Mutex::new(conn), leitores, proximo: AtomicUsize::new(0), digest_aplicado: Arc::new(Mutex::new(None)), proprias: Mutex::new(Default::default()) })))
+        Ok(Self(Arc::new(Interno { escrita: Mutex::new(conn), leitores, proximo: AtomicUsize::new(0), leitor_liberado: (Mutex::new(()), Condvar::new()), digest_aplicado: Arc::new(Mutex::new(None)), proprias: Mutex::new(Default::default()) })))
     }
 
     /// Anota que `relativo` (sob `notes_root`) foi escrito/removido pelo servidor, com o estado atual do arquivo.
@@ -200,10 +204,17 @@ impl IndexDb {
                 let guard = if usar_leitor {
                     let n = interno.leitores.len();
                     let inicio = interno.proximo.fetch_add(1, Ordering::Relaxed);
-                    // Primeiro um leitor livre; se todos estiverem ocupados, espera o da vez.
-                    (0..n)
-                        .find_map(|i| interno.leitores[(inicio + i) % n].try_lock().ok())
-                        .unwrap_or_else(|| interno.leitores[inicio % n].lock().expect("mutex de leitura do índice"))
+                    // O primeiro leitor que estiver ou ficar livre. Antes, com todos ocupados, o pedido esperava um leitor
+                    // fixo (`inicio % n`): um `/grafico` de 3 s nele prendia o `auth_guard` mesmo com outros já livres.
+                    // A espera é curta e em laço porque o aviso pode chegar entre o `try_lock` e o `wait`.
+                    let (trava, aviso) = &interno.leitor_liberado;
+                    loop {
+                        if let Some(g) = (0..n).find_map(|i| interno.leitores[(inicio + i) % n].try_lock().ok()) {
+                            break g;
+                        }
+                        let espera = trava.lock().unwrap_or_else(|e| e.into_inner());
+                        let _ = aviso.wait_timeout(espera, Duration::from_millis(5));
+                    }
                 } else {
                     interno.escrita.lock().expect("mutex do índice local nunca deve ser envenenado")
                 };
@@ -212,6 +223,9 @@ impl IndexDb {
                 let r = f(&guard);
                 let segurou = inicio_uso.elapsed();
                 drop(guard);
+                if usar_leitor {
+                    interno.leitor_liberado.1.notify_one();
+                }
                 let rotulo = format!("{}:{}", origem.file().replace('\\', "/").trim_start_matches("src/"), origem.line());
                 let via_nome = if usar_leitor { "leitura" } else { "escrita" };
                 crate::observabilidade::registrar_db(&rotulo, via_nome, espera, segurou);
@@ -249,6 +263,29 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(contagem, 0);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// Com todos os leitores ocupados, o pedido seguinte pega o primeiro que se liberar, não um leitor fixo.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn leitura_pega_o_primeiro_leitor_que_se_liberar() {
+        let dir = tempfile_dir();
+        let db = IndexDb::open(&dir.join("index.db")).unwrap();
+        let n = db.0.leitores.len();
+        assert!(n >= 2, "o teste precisa do pool de leitores");
+        let dormir = |ms: u64| move |_: &Connection| { std::thread::sleep(Duration::from_millis(ms)); Ok(()) };
+        // O primeiro pedido (o leitor "da vez" do pedido seguinte, no esquema antigo) fica preso 1,5 s; o último, 100 ms.
+        let mut presos = Vec::new();
+        for i in 0..n {
+            presos.push(tokio::spawn(db.with_read(dormir(if i == n - 1 { 100 } else { 1500 }))));
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let t = Instant::now();
+        db.with_read(|conn| conn.query_row("SELECT 1", [], |r| r.get::<_, i64>(0))).await.unwrap();
+        let esperou = t.elapsed();
+        for p in presos { p.await.unwrap().unwrap(); }
+        assert!(esperou < Duration::from_millis(800), "esperou {esperou:?} por um leitor fixo");
+        drop(db);
         std::fs::remove_dir_all(dir).ok();
     }
 

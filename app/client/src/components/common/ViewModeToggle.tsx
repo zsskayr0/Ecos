@@ -1,5 +1,5 @@
 import { GrupoDeslizante } from "@/components/common/GrupoDeslizante";
-import { Columns3, Grid2x2, LayoutGrid, List, ListTree, Table2 } from "lucide-react";
+import { Columns3, Grid2x2, LayoutDashboard, LayoutGrid, List, ListTree, Table2 } from "lucide-react";
 import { useState } from "react";
 import { useIsDesktop } from "@/lib/use-viewport";
 import { lerPreferenciasAplicativo } from "@/lib/preferencias-aplicativo";
@@ -9,16 +9,16 @@ import { lerPreferenciasAplicativo } from "@/lib/preferencias-aplicativo";
  * desktop — no mobile eles caem para `cards`, e no desktop `lista` cai para `cards`.
  * Em telas de tarefas o Feed também é só do mobile (no desktop vira `tabela`). `agrupada` é só do mobile (no desktop cai para `cards`). `kanban`, `agrupada` e `matriz` são visões de tarefas.
  */
-export type ModoVisualizacao = "cards" | "lista" | "tabela" | "grade" | "kanban" | "agrupada" | "matriz";
+export type ModoVisualizacao = "cards" | "lista" | "tabela" | "grade" | "board" | "kanban" | "agrupada" | "matriz";
 
-const MODOS: ModoVisualizacao[] = ["cards", "lista", "tabela", "grade", "kanban", "agrupada", "matriz"];
+const MODOS: ModoVisualizacao[] = ["cards", "lista", "tabela", "grade", "board", "kanban", "agrupada", "matriz"];
 
 /** O modo que de fato se aplica nesta tela: um modo guardado que o aparelho não suporta vira `cards`. */
 export function modoEfetivo(modo: ModoVisualizacao, desktop: boolean, semFeedNoDesktop = false): ModoVisualizacao {
   // Telas de tarefas não têm Feed no desktop: o que seria cards vira tabela.
   if (desktop && semFeedNoDesktop && (modo === "cards" || modo === "lista" || modo === "agrupada")) return "tabela";
   if (desktop) return modo === "lista" || modo === "agrupada" ? "cards" : modo;
-  return modo === "tabela" || modo === "grade" || modo === "kanban" || modo === "matriz" ? "cards" : modo;
+  return modo === "tabela" || modo === "grade" || modo === "board" || modo === "kanban" || modo === "matriz" ? "cards" : modo;
 }
 
 /** Persists per browsing context (`notas`/`tarefas`/`feed`) so the choice sticks
@@ -59,12 +59,14 @@ const OPCOES_DESKTOP = [
   { id: "cards", Icone: List, rotulo: "Feed" },
   { id: "tabela", Icone: Table2, rotulo: "Tabela" },
   { id: "grade", Icone: LayoutGrid, rotulo: "Grade" },
+  { id: "board", Icone: LayoutDashboard, rotulo: "Board" },
 ] as const;
 
 const OPCOES_TAREFAS = [
   { id: "kanban", Icone: Columns3, rotulo: "Kanban" },
   { id: "matriz", Icone: Grid2x2, rotulo: "Matriz" },
 ] as const;
+
 
 /** `tarefas` liga as visões que só fazem sentido para tarefas (Kanban, Agrupada e Matriz). */
 export function ViewModeToggle({ modo, onMudar, tarefas = false }: { modo: ModoVisualizacao; onMudar: (m: ModoVisualizacao) => void; tarefas?: boolean }) {

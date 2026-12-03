@@ -49,6 +49,8 @@ pub struct NotaResumo {
 #[derive(Debug, Deserialize)]
 pub struct ListarQuery {
     pub pasta: Option<String>,
+    #[serde(default)]
+    pub todas_as_pastas: bool,
     pub espaco: Option<String>,
     pub tag: Option<String>,
     pub cursor: Option<String>,
@@ -80,7 +82,7 @@ pub async fn listar(State(state): State<AppState>, Extension(usuario): Extension
             if let Some(pasta) = &q.pasta {
                 condicoes.push("n.pasta_id = ?".into());
                 params.push(Box::new(pasta.clone()));
-            } else {
+            } else if !q.todas_as_pastas {
                 condicoes.push("n.pasta_id IS NULL".into());
             }
             if let Some(espaco) = &q.espaco {

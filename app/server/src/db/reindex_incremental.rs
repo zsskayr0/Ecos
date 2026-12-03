@@ -10,10 +10,10 @@
 //! Qualquer coisa fora do previsto (arquivo ilegível, front-matter inválido, evento fora de `Eventos/`, `.md` fora de `Notas/`/`Tarefas/`)
 //! cai na reconstrução completa, que continua sendo a fonte da verdade.
 
-use super::reindex::{dentro_de_anexos, gravar_nota, gravar_tarefa, hex, pasta_relativa, refs_do_corpo, reindexar_tudo, NotaColetada, TarefaColetada};
+use super::reindex::{dentro_de_anexos, gravar_evento, gravar_nota, gravar_tarefa, hex, pasta_relativa, refs_do_corpo, reindexar_tudo, EventoColetado, NotaColetada, TarefaColetada};
 use super::IndexDb;
 use chrono::{DateTime, Utc};
-use ecos_core::types::{NotaFrontMatter, TarefaFrontMatter, TarefaStatus};
+use ecos_core::types::{EventoFrontMatter, NotaFrontMatter, TarefaFrontMatter, TarefaStatus};
 use ecos_core::wikilink::{self, Candidato, Referencia, TipoItem};
 use ecos_core::classificar::TipoArquivo;
 use ecos_core::frontmatter;
@@ -34,6 +34,8 @@ pub enum Mudanca {
 enum Item {
     Nota(NotaColetada, String),
     Tarefa(TarefaColetada, String),
+    /// Evento em `<espaço>/.ecos_app/Eventos/`: não entra em links nem pastas, só na própria linha e nos vínculos.
+    Evento(EventoColetado),
 }
 
 #[derive(Default)]
@@ -57,7 +59,32 @@ fn partes(rel: &str) -> Option<&str> {
     Some(dir)
 }
 
+/// `Espaço/.ecos_app/Eventos/…/x.md` → o diretório do espaço. As categorias (`_categorias.yaml`) não passam por aqui.
+fn evento_de(rel: &str) -> Option<&str> {
+    let prefixo = format!("/{}/", crate::eventos_fs::DIR);
+    let (dir, resto) = rel.split_once(prefixo.as_str())?;
+    (!dir.contains('/') && resto.to_ascii_lowercase().ends_with(".md")).then_some(dir)
+}
+
+/// Lê um evento como `coletar_eventos` faria: espaço e dono vêm do diretório, não do front-matter.
+fn ler_evento(notes_root: &Path, rel: &str, dir_nome: &str, espacos: &[(String, std::path::PathBuf)]) -> Result<Option<Item>, ()> {
+    let Some((espaco, _)) = espacos.iter().find(|(_, d)| d.file_name().is_some_and(|n| n == dir_nome)) else { return Err(()) };
+    let valor = crate::espacos::logica(espaco).parse::<ecos_core::types::Espaco>().map_err(|_| ())?;
+    let dono = crate::espacos::dono(espaco).map(str::to_string);
+    let raw = std::fs::read_to_string(notes_root.join(rel)).map_err(|_| ())?;
+    let doc = frontmatter::parse::<EventoFrontMatter>(&raw).map_err(|_| ())?;
+    let mut fm = doc.front_matter;
+    fm.espaco = valor;
+    if dono.is_some() {
+        fm.criado_por = dono;
+    }
+    Ok(Some(Item::Evento(EventoColetado { front_matter: fm, caminho_relativo: rel.to_string(), tamanho_bytes: raw.len() as i64 })))
+}
+
 fn ler_item(notes_root: &Path, rel: &str, espacos: &[(String, std::path::PathBuf)]) -> Result<Option<Item>, ()> {
+    if let Some(dir_nome) = evento_de(rel) {
+        return ler_evento(notes_root, rel, dir_nome, espacos);
+    }
     let Some(dir_nome) = partes(rel) else { return Ok(None) };
     let abs = notes_root.join(rel);
     if abs.extension().and_then(|e| e.to_str()) != Some("md") || dentro_de_anexos(Path::new(rel)) {
@@ -82,7 +109,7 @@ fn ler_item(notes_root: &Path, rel: &str, espacos: &[(String, std::path::PathBuf
             fm.criado_por = dono;
         }
         let chave = crate::espacos::fisica(&fm.espaco.to_string(), fm.criado_por.as_deref().unwrap_or(""));
-        Ok(Some(Item::Nota(NotaColetada { front_matter: fm, body: doc.body, caminho_relativo: rel.to_string(), pasta_id, hash_conteudo: hex(&Sha256::digest(raw.as_bytes())) }, chave)))
+        Ok(Some(Item::Nota(NotaColetada { front_matter: fm, body: doc.body, caminho_relativo: rel.to_string(), pasta_id, hash_conteudo: hex(&Sha256::digest(raw.as_bytes())), tamanho_bytes: raw.len() as i64 }, chave)))
     } else {
         let doc = frontmatter::parse::<TarefaFrontMatter>(&raw).map_err(|_| ())?;
         let mut fm = doc.front_matter;
@@ -92,7 +119,7 @@ fn ler_item(notes_root: &Path, rel: &str, espacos: &[(String, std::path::PathBuf
         }
         let chave = crate::espacos::fisica(&fm.espaco.to_string(), fm.criado_por.as_deref().unwrap_or(""));
         let modificado_em = std::fs::metadata(&abs).ok().and_then(|m| m.modified().ok()).map(DateTime::<Utc>::from);
-        Ok(Some(Item::Tarefa(TarefaColetada { front_matter: fm, caminho_relativo: rel.to_string(), pasta_id, modificado_em, body: doc.body }, chave)))
+        Ok(Some(Item::Tarefa(TarefaColetada { front_matter: fm, caminho_relativo: rel.to_string(), pasta_id, modificado_em, body: doc.body, tamanho_bytes: raw.len() as i64 }, chave)))
     }
 }
 
@@ -154,10 +181,12 @@ fn aplicar(conn: &Connection, ef: &mut Efeitos, item: &Item) -> rusqlite::Result
     let (tipo, id, chave, titulo, pasta, conta, corpo): (&'static str, &str, &str, &str, &Option<String>, bool, &str) = match item {
         Item::Nota(n, c) => ("nota", &n.front_matter.id, c, &n.front_matter.titulo, &n.pasta_id, true, &n.body),
         Item::Tarefa(t, c) => ("tarefa", &t.front_matter.id, c, &t.front_matter.titulo, &t.pasta_id, t.front_matter.status == TarefaStatus::Pendente, &t.body),
+        // Eventos são gravados à parte (`gravar_evento`), depois das notas e tarefas.
+        Item::Evento(_) => return Ok(()),
     };
     // O mesmo arquivo (ou o mesmo id) pode ter trocado de tipo: a linha da outra tabela sai antes.
     let outro = if tipo == "nota" { "tarefa" } else { "nota" };
-    let caminho = match item { Item::Nota(n, _) => &n.caminho_relativo, Item::Tarefa(t, _) => &t.caminho_relativo };
+    let caminho = match item { Item::Nota(n, _) => &n.caminho_relativo, Item::Tarefa(t, _) => &t.caminho_relativo, Item::Evento(e) => &e.caminho_relativo };
     let ids_outro: Vec<String> = {
         let mut stmt = conn.prepare_cached(&format!("SELECT id FROM {outro} WHERE caminho_arquivo = ?1 OR id = ?2"))?;
         let v = stmt.query_map(params![caminho, id], |r| r.get(0))?.collect::<Result<_, _>>()?;
@@ -177,6 +206,7 @@ fn aplicar(conn: &Connection, ef: &mut Efeitos, item: &Item) -> rusqlite::Result
             gravar_nota(conn, n, antes.is_some(), ocr.as_deref())?;
         }
         Item::Tarefa(t, _) => gravar_tarefa(conn, t, antes.is_some())?,
+        Item::Evento(_) => {}
     }
     ef.titulos.insert((chave.to_string(), wikilink::normalizar_titulo(titulo)));
     if let (true, Some(p)) = (conta, pasta) {
@@ -312,11 +342,28 @@ pub async fn reindexar_itens(db: &IndexDb, notes_root: &Path, mudancas: &[Mudanc
     db.with(move |conn| {
         let tx = conn.unchecked_transaction()?;
         let mut ef = Efeitos::default();
-        let escritos: HashSet<String> = itens.iter().map(|i| match i { Item::Nota(n, _) => n.caminho_relativo.clone(), Item::Tarefa(t, _) => t.caminho_relativo.clone() }).collect();
-        for item in &itens {
+        let escritos: HashSet<String> = itens.iter().map(|i| match i { Item::Nota(n, _) => n.caminho_relativo.clone(), Item::Tarefa(t, _) => t.caminho_relativo.clone(), Item::Evento(e) => e.caminho_relativo.clone() }).collect();
+        // Eventos por último, como na completa: os vínculos só valem para notas/tarefas já gravadas.
+        for item in itens.iter().filter(|i| !matches!(i, Item::Evento(_))) {
             aplicar(&tx, &mut ef, item)?;
         }
+        for item in &itens {
+            if let Item::Evento(ev) = item {
+                // Um evento renomeado (título novo) deixa a linha antiga no caminho velho: sai pelo id.
+                tx.execute("DELETE FROM evento WHERE id = ?1 AND caminho_arquivo <> ?2", params![ev.front_matter.id, ev.caminho_relativo])?;
+                gravar_evento(&tx, ev)?;
+            }
+        }
         for rel in removidos.iter().filter(|r| !escritos.contains(*r)) {
+            if evento_de(rel).is_some() {
+                let id: Option<String> = tx.query_row("SELECT id FROM evento WHERE caminho_arquivo = ?1", [rel], |r| r.get(0)).optional()?;
+                if let Some(id) = id {
+                    tx.execute("DELETE FROM evento_tarefa WHERE evento_id = ?1", [&id])?;
+                    tx.execute("DELETE FROM evento_nota WHERE evento_id = ?1", [&id])?;
+                    tx.execute("DELETE FROM evento WHERE id = ?1", [&id])?;
+                }
+                continue;
+            }
             // Só remove se o caminho ainda é de algum item (uma renomeação já moveu a linha para o caminho novo).
             for (tabela, tipo) in [("nota", "nota"), ("tarefa", "tarefa")] {
                 let id: Option<String> = tx.query_row(&format!("SELECT id FROM {tabela} WHERE caminho_arquivo = ?1"), [rel], |r| r.get(0)).optional()?;
@@ -335,6 +382,7 @@ pub async fn reindexar_itens(db: &IndexDb, notes_root: &Path, mudancas: &[Mudanc
         db.registrar_escrita_propria(notes_root, match m { Mudanca::Escrito(r) | Mudanca::Removido(r) => r });
     }
     crate::observabilidade::registrar_reindex("incremental", inicio.elapsed());
+    tracing::debug!(ms = inicio.elapsed().as_millis() as u64, "reindex incremental");
     Ok(())
 }
 

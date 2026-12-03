@@ -46,7 +46,8 @@ export function PaneView({ pane, focada }: { pane: Pane; focada: boolean }) {
       <TabBar pane={pane} />
       <div data-pane-conteudo={pane.id} className="relative min-h-0 flex-1">
         {zonaExterna && <div aria-hidden className={`pointer-events-none absolute inset-y-2 z-30 flex items-center justify-center rounded-lg border border-cyan/60 bg-cyan/15 ${zonaExterna === "left" ? "left-1" : "right-1"}`} style={{ width: 64 }}><span className="whitespace-nowrap text-xs font-medium text-cyan [writing-mode:vertical-rl]">Abrir ao lado</span></div>}
-        {pane.tabs.map((tab) => (
+        {/* Ordem fixa (por id), não a da barra: reordenar abas movia no DOM a árvore inteira de cada aba oculta. Só uma aparece. */}
+        {[...pane.tabs].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map((tab) => (
           <TabContent key={tab.id} tabId={tab.id} path={tab.path} visible={tab.id === pane.activeTabId} fechando={fechando.includes(tab.id)} />
         ))}
       </div>

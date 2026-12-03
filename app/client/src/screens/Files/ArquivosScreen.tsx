@@ -1,9 +1,9 @@
 import { abrirPastaNosArquivos } from "../../desktop/navegacao-abas";
 import { CLASSE_ITEM_ARQUIVADO } from "@/lib/aparencia-arquivada";
-import { useWorkspaceOpcional } from "../../desktop/workspace-store";
+import { useWorkspaceAcoesOpcional } from "../../desktop/workspace-store";
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent, type PointerEvent as PointerReact } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Archive, ArchiveRestore, ArrowDown, ArrowDownAZ, ArrowUp, ArrowUpDown, CalendarDays, Check, CheckCheck, ChevronDown, ChevronRight, ChevronsDownUp, CircleDot, Download, ExternalLink, FileDown, FileText, Flag, FolderInput, FolderOpen, FolderPlus, HardDrive, LayoutGrid, List, Lock, LockOpen, MoreHorizontal, Paperclip, Pencil, PencilLine, RotateCcw, RotateCw, Search, SlidersHorizontal, Tag, Tags, Trash2, Upload, Users, X } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowDown, ArrowDownAZ, ArrowUp, ArrowUpDown, CalendarDays, Check, CheckCheck, ChevronDown, ChevronRight, ChevronsDownUp, CircleDot, Download, ExternalLink, FileDown, FileText, Flag, FolderInput, FolderOpen, FolderPlus, HardDrive, LayoutGrid, List, Lock, LockOpen, MoreHorizontal, Paperclip, Pencil, PencilLine, RotateCcw, RotateCw, Search, SlidersHorizontal, Tag, Tags, Trash2, Upload, Users, Workflow, X } from "lucide-react";
 import { EditarPasta } from "@/components/views/EditarPasta";
 import { arquivos, pastas as pastasApi, seguro, tarefas, ApiError, type ArquivoExplorador, type PastaExplorador } from "@/lib/api";
 import { COLUNAS_ARQUIVOS, useColunasArquivos } from "@/lib/colunas-arquivos";
@@ -21,6 +21,7 @@ import { RevisarMidias } from "@/components/files/RevisarMidias";
 import { LARGURA_MINIATURA, MiniaturaItem } from "@/components/files/MiniaturaItem";
 import { anexoComoArquivo, BadgeAnexos, rotaDoAnexo } from "@/components/files/Anexos";
 import { extensaoDe, IconeArquivo, IconePasta, selo, useMarcasArquivo } from "@/lib/icones-arquivo";
+import { IlustracaoPasta } from "@/components/views/PastasGrade";
 import { useAbrirDocumento } from "@/lib/documento-popup";
 import { useEspacoFiltro } from "@/lib/use-espaco-filtro";
 import { useIsDesktop } from "@/lib/use-viewport";
@@ -63,7 +64,7 @@ function lerVista(): PreferenciaVista {
     const s = JSON.parse(localStorage.getItem(CHAVE_VISTA) ?? "null") as Partial<PreferenciaVista> | null;
     if (!s) return padrao;
     return {
-      vista: s.vista === "grade" ? "grade" : "lista",
+      vista: s.vista === "grade" ? s.vista : "lista", // "canvas" antigo cai em lista
       chave: ORDENS.find((opcao) => opcao.valor === s.chave)?.valor ?? padrao.chave,
       dir: s.dir === -1 ? -1 : 1,
     };
@@ -558,9 +559,9 @@ export function ArquivosScreen() {
     return [...base.filter((l) => l.pasta).sort(por), ...base.filter((l) => !l.pasta).sort(por)];
   }, [linhas, filtroPasta, filtrosPasta, itensFiltraveis, nFiltros, vista.chave, vista.dir]);
 
-  const workspace = useWorkspaceOpcional();
+  const workspace = useWorkspaceAcoesOpcional();
   /** Pasta em aba própria (clique do meio / menu), como o Explorador do Windows. */
-  const abrirPastaEmAba = (caminho: string, emAba: true | "segundo-plano") => { if (workspace) abrirPastaNosArquivos(workspace, caminho, emAba); };
+  const abrirPastaEmAba = (caminho: string, emAba: true | "segundo-plano") => { if (workspace) abrirPastaNosArquivos({ state: workspace.lerEstado(), dispatch: workspace.dispatch }, caminho, emAba); };
 
   const abrir = useCallback((linha: Linha, evento?: Pick<MouseEvent, "ctrlKey" | "metaKey" | "button">) => {
     if (linha.pasta) { setPastaAtual(linha.caminho); return; }
@@ -1117,7 +1118,7 @@ export function ArquivosScreen() {
 
   function iconeDaLinha(l: Linha, tamanhoIcone: number) {
     return l.pasta
-      ? <IconePasta pasta={l.info!} size={tamanhoIcone} className={l.info?.cor ? "" : "text-steel-300"} />
+      ? <span className="relative block shrink-0" style={{ width: tamanhoIcone, height: tamanhoIcone }}><span className="absolute left-0 top-0 origin-top-left" style={{ transform: `scale(${tamanhoIcone / 16})` }}><IlustracaoPasta pasta={{ ...l.info!, contagem_itens: 0 }} tom="rgb(var(--ecos-steel-400-rgb))" discreta /></span></span>
       : <IconeArquivo a={l.arquivo!} personalizados={iconesExtensao} size={tamanhoIcone} className={corDoIcone(l)}
           colorirPrioridade={desktop && modoExplorador && colorirPrioridade} />;
   }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { eventos as eventosApi, financeiro, vault, type Evento, type ExcecaoEvento, type OcorrenciaRecorrente, type RecorrenciaApi, type TransacaoApi } from "@/lib/api";
+import { ApiError, eventos as eventosApi, financeiro, vault, type Evento, type ExcecaoEvento, type OcorrenciaRecorrente, type RecorrenciaApi, type TransacaoApi } from "@/lib/api";
 import { lerPreferenciasAplicativo } from "@/lib/preferencias-aplicativo";
 import { formatMoeda } from "@/lib/format";
 import { dataLocalISO, instanteLocalISO, type Posicao } from "@/lib/agenda-tempo";
@@ -207,6 +207,34 @@ export function contasDoPeriodo(ocorrencias: OcorrenciaRecorrente[], regras: Rec
   });
 }
 
+/**
+ * Espaços cujo Cofre respondeu "trancado": a Agenda para de pedir as transações dele até alguém desbloquear.
+ * Sem isto, cada abertura e cada atualização da Agenda (mês, Timeline, barra lateral) pedia /vault/* e levava 401.
+ */
+const cofresTrancados = new Set<string>();
+if (typeof window !== "undefined") window.addEventListener("ecos:cofre-desbloqueado", () => cofresTrancados.clear());
+const cofreTrancado = (e: unknown) => e instanceof ApiError && (e.code === "VAULT_LOCKED" || e.status === 401 || e.status === 423);
+
+/**
+ * Mês, Timeline e barra lateral montam juntos e pediam o Cofre ao mesmo tempo, antes de qualquer 401 voltar (três
+ * levas de 401 por abertura). O primeiro pedido de cada espaço serve de sonda: os simultâneos esperam por ele e não
+ * vão ao servidor se ele mostrar o Cofre trancado. `null` = trancado, nada pedido.
+ */
+const sondas = new Map<string, Promise<unknown>>();
+async function noCofre<T>(espaco: string, chamar: () => Promise<T>): Promise<T | null> {
+  const sonda = sondas.get(espaco);
+  if (sonda) await sonda.catch(() => undefined);
+  if (cofresTrancados.has(espaco)) return null;
+  const pedido = chamar();
+  // Marcado já aqui, antes de quem espera pela sonda conferir o conjunto.
+  const marcado = pedido.catch((e) => { if (cofreTrancado(e)) cofresTrancados.add(espaco); throw e; });
+  if (!sonda) {
+    sondas.set(espaco, marcado);
+    void marcado.catch(() => undefined).finally(() => { if (sondas.get(espaco) === marcado) sondas.delete(espaco); });
+  }
+  return marcado;
+}
+
 export function useEventosDoPeriodo(de: string, ate: string, versao: number, espaco?: string, incluirTransacoes = false) {
   const [brutos, setBrutos] = useState<Evento[]>([]);
   const [transacoes, setTransacoes] = useState<TransacaoApi[]>([]);
@@ -216,9 +244,9 @@ export function useEventosDoPeriodo(de: string, ate: string, versao: number, esp
 
   // Transações do Cofre no mesmo calendário. Cofre desligado/trancado = sem transações, sem erro na Agenda.
   useEffect(() => {
-    if (!comTransacoes) { setTransacoes([]); return; }
+    if (!comTransacoes || cofresTrancados.has(espacoDoCofre)) { setTransacoes([]); return; }
     let vivo = true;
-    (async () => {
+    noCofre(espacoDoCofre, async () => {
       const todas: TransacaoApi[] = [];
       let cursor: string | undefined;
       for (let pagina = 0; pagina < 5; pagina += 1) {
@@ -228,17 +256,17 @@ export function useEventosDoPeriodo(de: string, ate: string, versao: number, esp
         cursor = r.next_cursor;
       }
       return todas;
-    })().then((l) => { if (vivo) setTransacoes(l); }).catch(() => { if (vivo) setTransacoes([]); });
+    }).then((l) => { if (vivo) setTransacoes(l ?? []); }).catch((e) => { if (cofreTrancado(e)) cofresTrancados.add(espacoDoCofre); if (vivo) setTransacoes([]); });
     return () => { vivo = false; };
   }, [de, ate, versao, comTransacoes, espacoDoCofre]);
   // Contas a vencer das recorrências: só no Cofre pessoal (a API de recorrências não é por espaço) e se a preferência deixar.
   const [contas, setContas] = useState<EventoLocal[]>([]);
   useEffect(() => {
-    if (!comTransacoes || espacoDoCofre !== "pessoal" || !lerPreferenciasAplicativo().agendaContasCofre) { setContas([]); return; }
+    if (!comTransacoes || espacoDoCofre !== "pessoal" || cofresTrancados.has(espacoDoCofre) || !lerPreferenciasAplicativo().agendaContasCofre) { setContas([]); return; }
     let vivo = true;
-    Promise.all([financeiro.ocorrenciasDoPeriodo({ data_de: de, data_ate: ate }), financeiro.recorrencias()])
-      .then(([ocorrencias, regras]) => { if (vivo) setContas(contasDoPeriodo(ocorrencias ?? [], regras ?? [])); })
-      .catch(() => { if (vivo) setContas([]); });
+    noCofre(espacoDoCofre, () => Promise.all([financeiro.ocorrenciasDoPeriodo({ data_de: de, data_ate: ate }), financeiro.recorrencias()]))
+      .then((r) => { if (vivo) setContas(r ? contasDoPeriodo(r[0] ?? [], r[1] ?? []) : []); })
+      .catch((e) => { if (cofreTrancado(e)) cofresTrancados.add(espacoDoCofre); if (vivo) setContas([]); });
     return () => { vivo = false; };
   }, [de, ate, versao, comTransacoes, espacoDoCofre]);
   const [provisorio, setProvisorio] = useState<Record<string, Provisorio>>({});

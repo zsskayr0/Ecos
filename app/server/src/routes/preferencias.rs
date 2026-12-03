@@ -148,29 +148,67 @@ pub async fn obter_aplicativo(State(state): State<AppState>, Extension(usuario):
 #[derive(Debug, Deserialize)]
 pub struct SalvarAplicativoPayload {
     pub dados: serde_json::Value,
+    #[serde(default)]
+    pub visualizacoes: std::collections::BTreeMap<String, serde_json::Value>,
 }
 
-/// `PUT /me/preferencias/aplicativo` — substitui o documento inteiro (o cliente manda o conjunto completo).
+/// Substitui as preferências gerais e aplica as mudanças de visualizações por ID.
 pub async fn salvar_aplicativo(State(state): State<AppState>, Extension(usuario): Extension<UsuarioAutenticado>, Json(payload): Json<SalvarAplicativoPayload>) -> AppResult<Json<PreferenciasAplicativo>> {
-    let texto = serde_json::to_string(&payload.dados).unwrap_or_default();
-    if !payload.dados.is_object() {
+    let Some(mut dados) = payload.dados.as_object().cloned() else {
         return Err(AppError::validation(vec![CampoInvalido { campo: "dados".into(), motivo: "esperado um objeto JSON".into() }]));
-    }
-    if texto.len() > LIMITE_APLICATIVO {
-        return Err(AppError::validation(vec![CampoInvalido { campo: "dados".into(), motivo: "preferências grandes demais".into() }]));
-    }
+    };
     let agora = Utc::now().to_rfc3339();
-    let (uid, t, a) = (usuario.0.clone(), texto, agora.clone());
-    state
+    let (uid, a) = (usuario.0.clone(), agora.clone());
+    let dados = state
         .db
         .with(move |conn| {
+            let anterior: Option<String> = conn.query_row(
+                "SELECT dados FROM preferencia_aplicativo WHERE usuario_id = ?1", [&uid], |r| r.get(0),
+            ).optional()?;
+            let anterior = anterior.and_then(|texto| serde_json::from_str::<serde_json::Value>(&texto).ok());
+            let inicial = dados.remove("visualizacoes");
+            let ja_iniciadas = anterior.as_ref().and_then(|doc| doc.get("visualizacoesIniciadas")).and_then(|v| v.as_bool()) == Some(true);
+            let iniciar = dados.remove("visualizacoesIniciadas").and_then(|v| v.as_bool()) == Some(true);
+            if ja_iniciadas || iniciar {
+                dados.insert("visualizacoesIniciadas".into(), serde_json::Value::Bool(true));
+            }
+            let salvas = anterior.as_ref().and_then(|doc| doc.get("visualizacoes")).or(inicial.as_ref());
+            if salvas.is_some() || !payload.visualizacoes.is_empty() {
+                let mut lista = salvas.and_then(|valor| valor.as_array()).cloned().unwrap_or_default();
+                if iniciar && !ja_iniciadas {
+                    for valor in inicial.as_ref().and_then(|v| v.as_array()).into_iter().flatten() {
+                        if let Some(id) = valor.get("id") {
+                            if !lista.iter().any(|item| item.get("id") == Some(id)) { lista.push(valor.clone()); }
+                        }
+                    }
+                }
+                for (id, valor) in payload.visualizacoes {
+                    let indice = lista.iter().position(|item| item.get("id").and_then(|v| v.as_str()) == Some(id.as_str()));
+                    if valor.is_null() {
+                        if let Some(indice) = indice { lista.remove(indice); }
+                    } else if valor.get("id").and_then(|v| v.as_str()) != Some(id.as_str()) {
+                        return Ok(Err(AppError::validation(vec![CampoInvalido { campo: "visualizacoes".into(), motivo: "identificador inválido".into() }])));
+                    } else if let Some(indice) = indice {
+                        lista[indice] = valor;
+                    } else {
+                        lista.push(valor);
+                    }
+                }
+                dados.insert("visualizacoes".into(), serde_json::Value::Array(lista));
+            }
+            let dados = serde_json::Value::Object(dados);
+            let texto = dados.to_string();
+            if texto.len() > LIMITE_APLICATIVO {
+                return Ok(Err(AppError::validation(vec![CampoInvalido { campo: "dados".into(), motivo: "preferências grandes demais".into() }])));
+            }
             conn.execute(
                 "INSERT INTO preferencia_aplicativo (usuario_id, dados, atualizado_em) VALUES (?1, ?2, ?3)                  ON CONFLICT (usuario_id) DO UPDATE SET dados = excluded.dados, atualizado_em = excluded.atualizado_em",
-                rusqlite::params![uid, t, a],
-            )
+                rusqlite::params![uid, texto, a],
+            )?;
+            Ok(Ok(dados))
         })
-        .await?;
-    Ok(Json(PreferenciasAplicativo { dados: payload.dados, definido: true, atualizado_em: Some(agora) }))
+        .await??;
+    Ok(Json(PreferenciasAplicativo { dados, definido: true, atualizado_em: Some(agora) }))
 }
 
 #[cfg(test)]
@@ -190,6 +228,54 @@ mod testes {
         }).await.unwrap();
         let t = |u: &str| session::emitir_access_token(u, SEGREDO).unwrap();
         (state, t("a"), t("b"))
+    }
+
+    #[tokio::test]
+    async fn visualizacoes_de_aparelhos_diferentes_sao_mescladas_por_id() {
+        let (state, a, b) = duas_pessoas().await;
+        let rota = "/api/v1/me/preferencias/aplicativo";
+        let vista_a = json!({ "id": "a", "nome": "A" });
+        let vista_b = json!({ "id": "b", "nome": "B" });
+        let base = json!({ "visualizacoes": [] });
+        let (primeira, segunda) = tokio::join!(
+            chamar(&state, "PUT", rota, Some(&a), json!({ "dados": base, "visualizacoes": { "a": vista_a } })),
+            chamar(&state, "PUT", rota, Some(&a), json!({ "dados": base, "visualizacoes": { "b": vista_b } })),
+        );
+        assert_eq!(primeira.0, StatusCode::OK, "{:?}", primeira.1);
+        assert_eq!(segunda.0, StatusCode::OK, "{:?}", segunda.1);
+        let (_, salvo) = chamar(&state, "GET", rota, Some(&a), Value::Null).await;
+        assert_eq!(salvo["dados"]["visualizacoes"].as_array().unwrap().len(), 2);
+        let (_, apos_excluir) = chamar(&state, "PUT", rota, Some(&a), json!({ "dados": base, "visualizacoes": { "a": null } })).await;
+        assert_eq!(apos_excluir["dados"]["visualizacoes"], json!([vista_b]));
+        let (_, apos_cliente_antigo) = chamar(&state, "PUT", rota, Some(&a), json!({ "dados": { "visualizacoes": [vista_a] } })).await;
+        assert_eq!(apos_cliente_antigo["dados"]["visualizacoes"], json!([vista_b]));
+        let (_, outra_conta) = chamar(&state, "GET", rota, Some(&b), Value::Null).await;
+        assert_eq!(outra_conta["definido"], false);
+    }
+
+    #[tokio::test]
+    async fn migracao_das_abas_preserva_criacoes_e_nao_recria_aba_excluida() {
+        let (state, token, _) = duas_pessoas().await;
+        let rota = "/api/v1/me/preferencias/aplicativo";
+        let existente = json!({ "id": "personalizada", "nome": "Minha aba" });
+        let grade = json!({ "id": "inicial:tarefas:grade", "nome": "Grade" });
+        let tabela = json!({ "id": "inicial:tarefas:tabela", "nome": "Tabela" });
+        let (_, _) = chamar(&state, "PUT", rota, Some(&token), json!({ "dados": { "visualizacoes": [existente] } })).await;
+        let (status, salvo) = chamar(&state, "PUT", rota, Some(&token), json!({
+            "dados": { "visualizacoesIniciadas": true, "visualizacoes": [grade] },
+            "visualizacoes": { "inicial:tarefas:tabela": null }
+        })).await;
+        assert_eq!(status, StatusCode::OK, "{salvo}");
+        assert_eq!(salvo["dados"]["visualizacoes"], json!([existente, grade]));
+        let (_, atrasado) = chamar(&state, "PUT", rota, Some(&token), json!({
+            "dados": { "visualizacoesIniciadas": true, "visualizacoes": [tabela, grade] }
+        })).await;
+        assert_eq!(atrasado["dados"]["visualizacoes"], json!([existente, grade]));
+        let (_, vazio) = chamar(&state, "PUT", rota, Some(&token), json!({
+            "dados": {}, "visualizacoes": { "personalizada": null, "inicial:tarefas:grade": null }
+        })).await;
+        assert_eq!(vazio["dados"]["visualizacoes"], json!([]));
+        assert_eq!(vazio["dados"]["visualizacoesIniciadas"], true);
     }
 
     #[tokio::test]

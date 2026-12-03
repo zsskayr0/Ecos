@@ -87,7 +87,7 @@ export function NotificationsScreen() {
   return (
     <div className="px-4 pt-[calc(env(safe-area-inset-top)+12px)] pb-nav-safe">
       <div className="mb-4 flex items-center gap-2">
-        <button aria-label="Voltar" data-voltar onClick={() => navigate(-1)} className="text-text-muted">
+        <button aria-label="Voltar" data-voltar onClick={() => (((window.history.state as { idx?: number } | null)?.idx ?? 0) > 0 ? navigate(-1) : navigate("/feed", { replace: true }))} className="flex h-11 w-11 items-center justify-center text-text-muted">
           <ChevronLeft size={22} />
         </button>
         <h1 className="font-display text-xl text-text-primary">Notificações</h1>
@@ -127,12 +127,12 @@ export function NotificationsScreen() {
               <div className="flex flex-col gap-1">
                 {lista.map((n) => (
                   <div key={n.id} className="flex w-full items-start gap-3 rounded-2xl px-2 py-2.5">
-                    <button onClick={() => abrir(n)} className="min-w-0 flex-1 text-left" aria-label={`${n.titulo}${n.lida ? "" : " (não lida)"}`}>
+                    <button onClick={() => (n.acao_url?.startsWith("/") ? void resolver(n) : void abrir(n))} className="min-w-0 flex-1 text-left" aria-label={`${n.titulo}${n.lida ? "" : " (não lida)"}`}>
                       <p className={`text-[15px] font-medium ${COR_AREA[n.categoria]}`}>{n.titulo}</p>
                       <p className="text-sm text-text-secondary">{n.corpo}</p>
                       <p className="mt-0.5 text-xs text-text-muted">{formatTempoRelativo(n.criado_em)}</p>
                     </button>
-                    {n.acao_url?.startsWith("/") && <button type="button" onClick={() => void resolver(n)} className="min-h-10 shrink-0 self-center rounded-xl bg-surface-2 px-3 text-sm font-medium text-text-primary hover:bg-surface-3">Resolver</button>}
+                    {n.acao_url?.startsWith("/") && <button type="button" onClick={() => void resolver(n)} className="min-h-10 shrink-0 self-center rounded-xl bg-surface-2 px-3 text-sm font-medium text-text-primary hover:bg-surface-3">{/^\/(tarefa|notas\/nota)\//.test(n.acao_url) ? "Abrir" : "Resolver"}</button>}
                     {!n.lida && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-cyan" />}
                   </div>
                 ))}

@@ -6,6 +6,7 @@ import { Topbar } from "./Topbar";
 import { BottomNav } from "./BottomNav";
 import { Fab } from "./Fab";
 import { Drawer } from "./Drawer";
+import { fecharDialogoDoTopo } from "@/components/common/Dialog";
 import { BuscaRapida } from "./BuscaRapida";
 import { NotificacoesRapidas } from "./NotificacoesRapidas";
 import { CreateFlow } from "@/screens/Create/CreateFlow";
@@ -32,9 +33,16 @@ function temTopbar(pathname: string): boolean {
 export function AppShell() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { capturaAberta, fecharCaptura } = useAppUI();
+  const { capturaAberta, fecharCaptura, buscaAberta, fecharBusca, notificacoesAbertas, fecharNotificacoes, drawerAberto, fecharDrawer } = useAppUI();
   const capturaRef = useRef({ aberta: capturaAberta, fechar: fecharCaptura });
   capturaRef.current = { aberta: capturaAberta, fechar: fecharCaptura };
+  // O que está por cima da tela (busca rápida, notificações, menu lateral): o voltar fecha isso antes de navegar para trás.
+  const camadasRef = useRef<(() => boolean)[]>([]);
+  camadasRef.current = [
+    () => { if (!buscaAberta) return false; fecharBusca(); return true; },
+    () => { if (!notificacoesAbertas) return false; fecharNotificacoes(); return true; },
+    () => { if (!drawerAberto) return false; fecharDrawer(); return true; },
+  ];
   const [avisoDeSaida, setAvisoDeSaida] = useState(false);
   const rotaAtual = useRef(location.pathname);
   const podeSairAte = useRef(0);
@@ -71,6 +79,10 @@ export function AppShell() {
         capturaRef.current.fechar();
         return;
       }
+      // Busca rápida, notificações e menu são véus sobre a tela: sem isto o voltar navegava por trás deles e eles ficavam abertos.
+      if (camadasRef.current.some((fecharCamada) => fecharCamada())) return;
+      // Diálogos e popups abertos (mesma pilha do Esc): fecha o do topo.
+      if (fecharDialogoDoTopo()) return;
       if (rotaAtual.current !== "/feed") {
         // Voltar de verdade: um passo no histórico do app. Só sem histórico (aberto direto numa tela) cai no Feed.
         const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;

@@ -320,7 +320,7 @@ mod tests {
         let c = Connection::open_in_memory().unwrap();
         c.execute_batch(
             "CREATE TABLE nota (id TEXT PRIMARY KEY, titulo TEXT NOT NULL, espaco TEXT NOT NULL);
-             CREATE TABLE tarefa (id TEXT PRIMARY KEY, titulo TEXT NOT NULL, espaco TEXT NOT NULL, status TEXT NOT NULL);
+             CREATE TABLE tarefa (id TEXT PRIMARY KEY, titulo TEXT NOT NULL, espaco TEXT NOT NULL, status TEXT NOT NULL, prioridade TEXT NOT NULL DEFAULT 'media');
              CREATE VIRTUAL TABLE nota_fts USING fts5(id UNINDEXED, titulo, corpo, ocr_texto_busca);
              CREATE VIRTUAL TABLE tarefa_fts USING fts5(id UNINDEXED, titulo);",
         )
@@ -336,7 +336,7 @@ mod tests {
             c.execute("INSERT INTO nota_fts VALUES (?1, ?2, ?3, '')", [id, t, corpo]).unwrap();
         }
         for (id, t) in [("t1", "Pagar conta de luz"), ("t2", "Revisar zzquux")] {
-            c.execute("INSERT INTO tarefa VALUES (?1, ?2, 'p', 'aberta')", [id, t]).unwrap();
+            c.execute("INSERT INTO tarefa (id, titulo, espaco, status) VALUES (?1, ?2, 'p', 'aberta')", [id, t]).unwrap();
             c.execute("INSERT INTO tarefa_fts VALUES (?1, ?2)", [id, t]).unwrap();
         }
         c

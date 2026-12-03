@@ -567,7 +567,8 @@ export function AgendaScreen() {
       const semana = coluna.querySelector<HTMLElement>("[data-cabecalho-semana]")?.offsetHeight ?? 37;
       const bordas = 2;
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize || "16");
-      const [minTimeline, maxTimeline, vao] = [17 * rem, 30 * rem, 16];
+      // 20rem: com 17rem "Hoje, 2 de dezembro" e "Amanhã, qui, 3 de dez" quebravam em 2–3 linhas.
+      const [minTimeline, maxTimeline, vao] = [20 * rem, 30 * rem, 16];
       // A barra lateral (mini calendário + calendários) só entra quando a tela tem folga para ela.
       const lateral = area.clientWidth >= 1440 ? 16 * rem + 2 * vao : 0;
       const livre = area.clientWidth - lateral;
@@ -575,7 +576,9 @@ export function AgendaScreen() {
       // se ainda sobrar espaço, o conjunto fica centralizado em vez de esticar a Timeline em linhas enormes.
       const alturaDia = (altura - semana - bordas) / linhasDoMes;
       const larguraDia = Math.max(40, Math.floor(Math.min(alturaDia * 1.4, (livre - minTimeline - vao - bordas) / 7)));
-      const ladoAlto = Math.max(40, Math.floor(Math.min(alturaDia, larguraDia)));
+      // A grade ocupa a altura toda (o dia pode ficar mais alto que largo): com o dia preso ao quadrado, sobrava faixa
+      // vazia embaixo e os eventos eram cortados em células baixas.
+      const ladoAlto = Math.max(40, Math.floor(alturaDia));
       const largura = larguraDia * 7 + bordas;
       const alturaMes = ladoAlto * linhasDoMes + semana + bordas;
       const timeline = Math.floor(Math.max(minTimeline, Math.min(maxTimeline, livre - largura - vao)));

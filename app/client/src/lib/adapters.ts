@@ -22,7 +22,7 @@ function origemEquipe(espaco: string, equipes: MinhaEquipe[]) {
   if (!espaco.startsWith("equipe:")) return undefined;
   const id = espaco.slice("equipe:".length);
   const equipe = equipes.find((e) => e.id === id);
-  return { nome: equipe?.nome ?? "Equipe", cor: corDaEquipe(id) };
+  return { nome: equipe?.nome ?? "Equipe", cor: corDaEquipe(id), membros: equipe?.membros };
 }
 
 /** User feedback: "no feed, deve ter a foto de perfil e o nome do dono
@@ -159,6 +159,12 @@ export function tarefaResumoParaView(
     criado_em?: string;
     pasta?: string | null;
     tags?: string[];
+    descricao?: string;
+    subtarefas_total?: number;
+    subtarefas_feitas?: number;
+    anexos_total?: number;
+    links_total?: number;
+    conexoes_total?: number;
   },
   equipes: MinhaEquipe[],
   perfil: PerfilBasico | null,
@@ -180,5 +186,11 @@ export function tarefaResumoParaView(
     criadoEm: t.criado_em,
     pasta: t.pasta ?? null,
     tags: t.tags ?? [],
+    descricao: t.descricao || undefined,
+    subtarefasTotal: t.subtarefas_total,
+    subtarefasFeitas: t.subtarefas_feitas,
+    anexosTotal: t.anexos_total,
+    linksTotal: t.links_total,
+    conexoesTotal: t.conexoes_total,
   };
 }

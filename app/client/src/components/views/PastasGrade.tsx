@@ -110,6 +110,26 @@ function IconePasta({ pasta, tamanho, corIcone }: { pasta: PastaResumo; tamanho:
   );
 }
 
+/** A silhueta deixa folhas visíveis quando há conteúdo, como uma pasta de arquivos. */
+export function IlustracaoPasta({ pasta, tom, compacta = false, discreta = false }: { pasta: PastaResumo; tom: string; compacta?: boolean; discreta?: boolean }) {
+  const cor = pasta.cor || tom;
+  return (
+    <span aria-hidden className={`relative block shrink-0 ${discreta ? "h-4 w-4 opacity-80" : compacta ? "h-[19px] w-[19px]" : "h-[78px] w-[78px]"}`}>
+    <span className="absolute left-0 top-0 block h-[78px] w-[108px] origin-top-left" style={{ transform: discreta ? "scale(0.148, 0.205)" : compacta ? "scale(0.173, 0.24)" : "scaleX(0.722)", filter: discreta ? undefined : `drop-shadow(0 6px 7px ${misturar(cor, 25)})` }}>
+      <span className="absolute bottom-1 left-1 right-1 top-5 rounded-xl" style={{ background: `linear-gradient(145deg, ${misturar(cor, 75)}, ${misturar(cor, 35)})` }} />
+      <span className="absolute left-1 top-4 h-4 w-12 rounded-t-lg" style={{ backgroundColor: misturar(cor, 65) }} />
+      {pasta.contagem_itens > 0 && <>
+        <span className="absolute left-5 top-2 h-12 w-9 -rotate-12 rounded-md border border-white/60 bg-white/80 shadow-sm"><span className="absolute left-2 right-2 top-3 h-px bg-slate-400/50" /><span className="absolute left-2 right-3 top-5 h-px bg-slate-400/40" /></span>
+        <span className="absolute right-5 top-1 h-12 w-9 rotate-12 rounded-md border border-white/60 bg-white/90 shadow-sm"><span className="absolute left-2 right-2 top-3 h-px bg-slate-400/50" /><span className="absolute left-2 right-3 top-5 h-px bg-slate-400/40" /></span>
+      </>}
+      <span className="absolute bottom-1 left-0 right-0 flex h-11 items-center justify-center rounded-xl border border-white/35" style={{ background: `linear-gradient(155deg, ${misturar(cor, 50)}, ${misturar(cor, 85)})`, boxShadow: "inset 0 1px 2px rgba(255,255,255,.45), inset 0 -2px 8px rgba(0,0,0,.12)" }}>
+        {pasta.icone && <IconePasta pasta={{ ...pasta, cor: null }} tamanho={19} corIcone="text-white" />}
+      </span>
+    </span>
+    </span>
+  );
+}
+
 /** Atraso escalonado: cada pasta entra um instante depois da anterior; ao ocultar, somem juntas. */
 const entrada = (indice: number, oculto: boolean) => ({ transitionDelay: oculto ? "0ms" : `${Math.min(indice, 10) * 25}ms` });
 
@@ -123,7 +143,7 @@ function Recolhivel({ oculto, cortar, children }: { oculto: boolean; cortar: boo
 }
 
 /**
- * Pastas como blocos quadrados (1:1), quantos couberem por linha. O botão do
+ * Pastas em cartões, quantos couberem por linha. O botão do
  * cabeçalho oculta e mostra todas de uma vez — a escolha vale para o módulo
  * inteiro e fica guardada.
  */
@@ -244,21 +264,21 @@ export function PastasGrade({ pastas: pastasRecebidas, chave, titulo = "Pastas",
 
       {visualizacao === "grade" && (
         <Recolhivel oculto={ocultas} cortar={animando}>
-        <div className={`gap-3 pb-1 ${estilo === "compacta" ? "grid grid-cols-2 sm:flex sm:flex-wrap" : "grid"}`} style={estilo === "compacta" ? undefined : { gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))" }}>
+        <div className={`gap-3 pb-1 ${estilo === "compacta" ? "grid grid-cols-2 sm:flex sm:flex-wrap" : "grid"}`} style={estilo === "compacta" ? undefined : { gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 180px), 1fr))" }}>
           {pastasVisiveis.map((p, i) => (
-            <div key={p.caminho} style={entrada(i, ocultas)} className={`relative flex min-w-0 ${menu === p.caminho ? "z-30" : ""} rounded-card bg-surface-1 transition-[opacity,transform,background-color] duration-[230ms] hover:bg-surface-2 ${estilo === "compacta" ? "h-12 max-w-full !rounded-xl" : "aspect-square"} ${ocultas ? "scale-95 opacity-0" : "scale-100 opacity-100"}`}>
-            <button type="button" onClick={() => abrir(p)} className={`flex min-w-0 flex-1 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-steel-400 ${estilo === "compacta" ? "items-center gap-2.5 pl-3 pr-10" : "flex-col justify-between p-4 pr-11"}`}>
-              <IconePasta pasta={p} tamanho={estilo === "compacta" ? 18 : 28} corIcone={corIcone} />
+            <div key={p.caminho} style={entrada(i, ocultas)} className={`relative flex min-w-0 ${menu === p.caminho ? "z-30" : ""} rounded-card bg-surface-1 transition-[opacity,transform,background-color] duration-[230ms] hover:bg-surface-2 ${estilo === "compacta" ? "h-10 max-w-full !rounded-xl" : "min-h-[124px] border border-border"} ${ocultas ? "scale-95 opacity-0" : "scale-100 opacity-100"}`}>
+            <button type="button" onClick={() => abrir(p)} className={`flex min-w-0 flex-1 rounded-card text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-steel-400 ${estilo === "compacta" ? "items-center gap-2 pl-2.5 pr-9" : "flex-col items-center gap-2 p-4"}`}>
+              <IlustracaoPasta pasta={p} tom={tom} compacta={estilo === "compacta"} />
               {estilo === "compacta" ? (
                 <span className="flex min-w-0 flex-1 items-baseline gap-2"><span className="min-w-0 truncate text-sm font-semibold text-text-primary" title={p.nome}>{p.nome}</span><span className="shrink-0 text-xs text-text-muted">{p.contagem_itens}</span></span>
               ) : (
-                <span className="min-w-0">
+                <span className="w-full min-w-0 text-center">
                   <span className="line-clamp-2 block break-words font-body text-[15px] font-semibold leading-snug text-text-primary">{p.nome}</span>
                   <span className="mt-0.5 block text-xs text-text-muted">{p.contagem_itens} {p.contagem_itens === 1 ? "item" : "itens"}</span>
                 </span>
               )}
             </button>
-            <button type="button" aria-label={`Ações para ${p.nome}`} aria-haspopup="menu" aria-expanded={menu === p.caminho} onClick={() => setMenu((atual) => atual === p.caminho ? null : p.caminho)} className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-lg text-text-muted hover:bg-surface-3 hover:text-text-primary"><MoreHorizontal size={18} /></button>
+            <button type="button" aria-label={`Ações para ${p.nome}`} aria-haspopup="menu" aria-expanded={menu === p.caminho} onClick={() => setMenu((atual) => atual === p.caminho ? null : p.caminho)} className={`absolute right-1 flex h-8 w-8 items-center justify-center rounded-lg text-text-muted hover:bg-surface-3 hover:text-text-primary ${estilo === "compacta" ? "top-1" : "top-2"}`}><MoreHorizontal size={18} /></button>
             {menu === p.caminho && <div role="menu" className="absolute right-2 top-11 z-20 w-44 rounded-xl border border-border bg-surface-1 p-1 shadow-nav"><button type="button" role="menuitem" onClick={() => { setMenu(null); aoAbrir(p); }} className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-text-primary hover:bg-surface-2"><Folder size={15} />Editar</button><button type="button" role="menuitem" onClick={() => abrirAcao(p, "renomear")} className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-text-primary hover:bg-surface-2"><Pencil size={15} />Personalizar</button><button type="button" role="menuitem" onClick={() => abrirAcao(p, "mover")} className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-text-primary hover:bg-surface-2"><FolderInput size={15} />Mover</button><button type="button" role="menuitem" onClick={() => abrirAcao(p, "excluir")} className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-error hover:bg-error/10"><Trash2 size={15} />Excluir</button></div>}
             </div>
           ))}
@@ -268,7 +288,7 @@ export function PastasGrade({ pastas: pastasRecebidas, chave, titulo = "Pastas",
               aria-expanded={false}
               onClick={() => setExpandidas(true)}
               style={entrada(pastasVisiveis.length, ocultas)}
-              className={`flex h-12 items-center justify-center rounded-xl bg-surface-1 px-4 text-sm font-medium text-text-secondary transition-[opacity,transform,background-color,color] duration-[230ms] hover:bg-surface-2 hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-steel-400 ${ocultas ? "scale-95 opacity-0" : "scale-100 opacity-100"}`}
+              className={`flex h-10 items-center justify-center rounded-xl bg-surface-1 px-3 text-sm font-medium text-text-secondary transition-[opacity,transform,background-color,color] duration-[230ms] hover:bg-surface-2 hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-steel-400 ${ocultas ? "scale-95 opacity-0" : "scale-100 opacity-100"}`}
             >
               +{pastasEscondidas} {pastasEscondidas === 1 ? "pasta" : "pastas"}
             </button>
@@ -278,7 +298,7 @@ export function PastasGrade({ pastas: pastasRecebidas, chave, titulo = "Pastas",
               type="button"
               aria-expanded
               onClick={() => setExpandidas(false)}
-              className="flex h-12 items-center justify-center rounded-xl px-4 text-sm text-text-muted hover:bg-surface-2 hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-steel-400"
+              className="flex h-10 items-center justify-center rounded-xl px-3 text-sm text-text-muted hover:bg-surface-2 hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-steel-400"
             >
               Mostrar menos
             </button>
@@ -288,7 +308,7 @@ export function PastasGrade({ pastas: pastasRecebidas, chave, titulo = "Pastas",
               type="button"
               onClick={aoCriar}
               style={entrada(pastasVisiveis.length, ocultas)}
-              className={`flex items-center justify-center gap-2 border border-dashed border-border text-text-muted transition-[opacity,transform,border-color,color] duration-[230ms] hover:border-steel-500/60 hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-steel-400 ${estilo === "compacta" ? "h-12 rounded-xl px-4" : "aspect-square flex-col rounded-card"} ${ocultas ? "scale-95 opacity-0" : "scale-100 opacity-100"}`}
+              className={`flex items-center justify-center gap-2 border border-dashed border-border text-text-muted transition-[opacity,transform,border-color,color] duration-[230ms] hover:border-steel-500/60 hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-steel-400 ${estilo === "compacta" ? "h-10 rounded-xl px-3" : "min-h-[124px] flex-col rounded-card"} ${ocultas ? "scale-95 opacity-0" : "scale-100 opacity-100"}`}
             >
               <FolderPlus size={estilo === "compacta" ? 18 : 22} strokeWidth={1.5} />
               <span className="text-xs font-medium">{rotuloCriar}</span>
@@ -300,7 +320,7 @@ export function PastasGrade({ pastas: pastasRecebidas, chave, titulo = "Pastas",
       {visualizacao === "explorador" && !ocultas && (
         <div className="overflow-hidden rounded-2xl border border-border bg-surface-1">
           <div className="flex min-h-11 items-center border-b border-border bg-surface-2/60 px-3 text-xs font-medium text-text-muted"><span className="flex-1">Nome</span><span className="hidden sm:block sm:w-24">Tipo</span><span className="w-8" /></div>
-          {pastas.map((p) => <div key={p.caminho} className="group relative flex min-h-12 items-center border-b border-border px-3 last:border-b-0 hover:bg-surface-2"><button type="button" onClick={() => aoAbrir(p)} className="flex min-w-0 flex-1 items-center gap-3 text-left"><IconePasta pasta={p} tamanho={18} corIcone={corIcone} /><span className="min-w-0 flex-1 truncate text-sm font-medium text-text-primary">{p.nome}</span><span className="hidden text-xs text-text-muted sm:block sm:w-24">{p.contagem_itens} {p.contagem_itens === 1 ? "item" : "itens"}</span><ChevronRight size={16} className="text-text-muted" /></button><button type="button" aria-label={`Ações para ${p.nome}`} aria-haspopup="menu" aria-expanded={menu === p.caminho} onClick={() => setMenu((atual) => atual === p.caminho ? null : p.caminho)} className="ml-1 flex h-8 w-8 items-center justify-center rounded-lg text-text-muted hover:bg-surface-3 hover:text-text-primary"><MoreHorizontal size={18} /></button>{menu === p.caminho && <div role="menu" className="absolute right-3 top-10 z-20 w-44 rounded-xl border border-border bg-surface-1 p-1 shadow-nav"><button type="button" role="menuitem" onClick={() => { setMenu(null); aoAbrir(p); }} className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-text-primary hover:bg-surface-2"><Folder size={15} />Editar</button><button type="button" role="menuitem" onClick={() => abrirAcao(p, "renomear")} className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-text-primary hover:bg-surface-2"><Pencil size={15} />Personalizar</button><button type="button" role="menuitem" onClick={() => abrirAcao(p, "mover")} className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-text-primary hover:bg-surface-2"><FolderInput size={15} />Mover</button><button type="button" role="menuitem" onClick={() => abrirAcao(p, "excluir")} className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-error hover:bg-error/10"><Trash2 size={15} />Excluir</button></div>}</div>)}
+          {pastas.map((p) => <div key={p.caminho} className="group relative flex min-h-12 items-center border-b border-border px-3 last:border-b-0 hover:bg-surface-2"><button type="button" onClick={() => aoAbrir(p)} className="flex min-w-0 flex-1 items-center gap-3 text-left"><IlustracaoPasta pasta={p} tom={tom} discreta /><span className="min-w-0 flex-1 truncate text-sm font-medium text-text-primary">{p.nome}</span><span className="hidden text-xs text-text-muted sm:block sm:w-24">{p.contagem_itens} {p.contagem_itens === 1 ? "item" : "itens"}</span><ChevronRight size={16} className="text-text-muted" /></button><button type="button" aria-label={`Ações para ${p.nome}`} aria-haspopup="menu" aria-expanded={menu === p.caminho} onClick={() => setMenu((atual) => atual === p.caminho ? null : p.caminho)} className="ml-1 flex h-8 w-8 items-center justify-center rounded-lg text-text-muted hover:bg-surface-3 hover:text-text-primary"><MoreHorizontal size={18} /></button>{menu === p.caminho && <div role="menu" className="absolute right-3 top-10 z-20 w-44 rounded-xl border border-border bg-surface-1 p-1 shadow-nav"><button type="button" role="menuitem" onClick={() => { setMenu(null); aoAbrir(p); }} className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-text-primary hover:bg-surface-2"><Folder size={15} />Editar</button><button type="button" role="menuitem" onClick={() => abrirAcao(p, "renomear")} className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-text-primary hover:bg-surface-2"><Pencil size={15} />Personalizar</button><button type="button" role="menuitem" onClick={() => abrirAcao(p, "mover")} className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-text-primary hover:bg-surface-2"><FolderInput size={15} />Mover</button><button type="button" role="menuitem" onClick={() => abrirAcao(p, "excluir")} className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-error hover:bg-error/10"><Trash2 size={15} />Excluir</button></div>}</div>)}
           {itens.map((item, indice) => { const Icone = item.tipo === "nota" ? StickyNote : item.tipo === "tarefa" ? ListChecks : FileText; const nome = item.titulo ?? item.nome ?? "Sem nome"; return <button key={`${item.tipo}:${item.id ?? item.caminho ?? indice}`} type="button" onClick={(evento) => aoAbrirItem?.(item, evento)} title={item.fora_do_padrao ? "Nome de arquivo fora do padrão: corrija em Configurações › Problemas de arquivos" : undefined} data-fora-do-padrao={item.fora_do_padrao || undefined} className="flex min-h-12 w-full items-center gap-3 border-b border-border px-3 text-left last:border-b-0 hover:bg-surface-2"><Icone size={18} strokeWidth={1.65} className={item.fora_do_padrao ? "text-error" : "text-text-secondary"} /><span className={`min-w-0 flex-1 truncate text-sm ${item.fora_do_padrao ? "text-error" : "text-text-primary"}`}>{nome}</span><span className={`hidden text-xs sm:block sm:w-24 ${item.fora_do_padrao ? "text-error" : "capitalize text-text-muted"}`}>{item.fora_do_padrao ? "fora do padrão" : item.tipo === "documento" ? "arquivo" : item.tipo}</span><ChevronRight size={16} className="text-text-muted" /></button>; })}
           {!pastas.length && !itens.length && <p className="px-4 py-8 text-center text-sm text-text-muted">Esta pasta está vazia.</p>}
           {aoCriar && <button type="button" onClick={aoCriar} className="flex min-h-12 w-full items-center gap-3 px-3 text-left text-sm font-medium text-steel-300 hover:bg-surface-2"><FolderPlus size={18} />{rotuloCriar}</button>}

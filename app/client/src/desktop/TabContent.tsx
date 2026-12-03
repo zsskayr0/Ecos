@@ -1,11 +1,12 @@
 import { AbaTarefa } from "./AbaTarefa";
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { MemoryRouter, Routes, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import { LIMITE_HISTORICO, registrarNavegacao } from "./navegacao-abas";
 import { screenRoutes } from "@/routes/screen-routes";
 import { rotaPai } from "./modules";
-import { useWorkspace } from "./workspace-store";
+import { useWorkspaceAcoes } from "./workspace-store";
 import { FecharDocumentoContext, TituloJanelaContext } from "@/lib/documento-popup";
+import { PausarRefresh } from "@/lib/refresh-bus";
 
 /** Uma aba aberta direto num detalhe recebe a rota-pai como histórico anterior — é o que faz o `navigate(-1)` das telas funcionar. */
 function historicoInicial(path: string): string[] {
@@ -18,7 +19,7 @@ export function PathReporter({ tabId, hist, idx, chave }: { tabId?: string; hist
   const location = useLocation();
   const tipo = useNavigationType();
   const navigate = useNavigate();
-  const { dispatch } = useWorkspace();
+  const { dispatch } = useWorkspaceAcoes();
   const pilha = useRef({ hist, idx });
   const caminho = location.pathname + location.search;
 
@@ -61,27 +62,34 @@ interface Props {
  * nem posição de rolagem.
  */
 export const TabContent = memo(function TabContent({ tabId, path, visible, fechando }: Props) {
-  const { dispatch, state } = useWorkspace();
+  const { dispatch, lerEstado } = useWorkspaceAcoes();
   const [inicio] = useState(() => {
-    const aba = state.panes.flatMap((p) => p.tabs).find((t) => t.id === tabId);
+    const aba = lerEstado().panes.flatMap((p) => p.tabs).find((t) => t.id === tabId);
     if (aba?.hist?.length && typeof aba.idx === "number" && aba.hist[aba.idx] === path) return { entradas: aba.hist, idx: aba.idx };
     const e = historicoInicial(path);
     return { entradas: e, idx: e.length - 1 };
   });
 
+  // A árvore da aba não depende de `visible`/`fechando`: trocar, mover ou fechar outra aba só muda o `hidden` da div,
+  // sem re-renderizar a tela inteira (Agenda, listas de Notas/Tarefas) que está montada por baixo.
+  const conteudo = useMemo(() => (
+    <MemoryRouter initialEntries={inicio.entradas} initialIndex={inicio.idx}>
+      <PathReporter tabId={tabId} chave={`aba:${tabId}`} hist={inicio.entradas} idx={inicio.idx} />
+      <TituloJanelaContext.Provider value={(title) => dispatch({ type: "set-tab-title", tabId, title })}>
+      <FecharDocumentoContext.Provider value={() => {
+        const pane = lerEstado().panes.find((item) => item.tabs.some((tab) => tab.id === tabId));
+        if (pane) dispatch({ type: "close-tab", paneId: pane.id, tabId });
+      }}>
+        <AbaTarefa><Routes>{screenRoutes}</Routes></AbaTarefa>
+      </FecharDocumentoContext.Provider>
+      </TituloJanelaContext.Provider>
+    </MemoryRouter>
+  ), [tabId, inicio, dispatch, lerEstado]);
+
   return (
-    <div hidden={!visible} className={`h-full overflow-y-auto ${fechando ? "ecos-conteudo-saindo" : ""}`}>
-      <MemoryRouter initialEntries={inicio.entradas} initialIndex={inicio.idx}>
-        <PathReporter tabId={tabId} chave={`aba:${tabId}`} hist={inicio.entradas} idx={inicio.idx} />
-        <TituloJanelaContext.Provider value={(title) => dispatch({ type: "set-tab-title", tabId, title })}>
-        <FecharDocumentoContext.Provider value={() => {
-          const pane = state.panes.find((item) => item.tabs.some((tab) => tab.id === tabId));
-          if (pane) dispatch({ type: "close-tab", paneId: pane.id, tabId });
-        }}>
-          <AbaTarefa><Routes>{screenRoutes}</Routes></AbaTarefa>
-        </FecharDocumentoContext.Provider>
-        </TituloJanelaContext.Provider>
-      </MemoryRouter>
+    <div hidden={!visible} className={`ecos-aba-conteudo h-full overflow-y-auto ${fechando ? "ecos-conteudo-saindo" : ""}`}>
+      {/* Aba oculta não recarrega a cada aviso do app: atualiza uma vez quando volta a ficar visível. */}
+      <PausarRefresh pausado={!visible}>{conteudo}</PausarRefresh>
     </div>
   );
 });

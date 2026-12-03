@@ -81,6 +81,8 @@ pub async fn restaurar(s: &AppState, id: &str, permitidos: &[String]) -> AppResu
         if let Some(ref p) = anexos { let _ = std::fs::rename(p, dir.join("anexos")); }
         return Err(e.into());
     }
-    crate::db::reindex::reindexar_tudo(&s.db, &s.config.notes_root).await?;
+    // Só o item que voltou (nota, tarefa ou evento): os anexos não entram no índice.
+    let volta = [crate::db::reindex_incremental::Mudanca::Escrito(r.item.caminho_original.clone())];
+    crate::db::reindex_incremental::reindexar_itens(&s.db, &s.config.notes_root, &volta).await?;
     Ok(())
 }

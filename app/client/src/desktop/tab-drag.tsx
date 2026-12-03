@@ -36,7 +36,9 @@ export function TabDragProvider({ children }: { children: ReactNode }) {
   stateRef.current = state;
   const [arrastando, setArrastando] = useState<TabArrastada | null>(null);
   const [alvo, setAlvo] = useState<AlvoArraste | null>(null);
-  const [ponteiro, setPonteiro] = useState<{ x: number; y: number } | null>(null);
+  // A posição do ponteiro NÃO é estado: a aba arrastada e o fantasma são movidos direto no DOM (sem re-render a cada pixel).
+  const fantasma = useRef<HTMLDivElement | null>(null);
+  const ultimo = useRef<{ x: number; y: number } | null>(null);
   const encerrarGesto = useRef<(() => void) | null>(null);
 
   useEffect(() => () => encerrarGesto.current?.(), []);
@@ -49,6 +51,10 @@ export function TabDragProvider({ children }: { children: ReactNode }) {
       const inicio = { x: e.clientX, y: e.clientY };
       let comecou = false;
       let alvoAtual: AlvoArraste | null = null;
+      let elArrastada: HTMLElement | null = null;
+      let quadro = 0;
+      // Retângulos das abas medidos uma vez por barra, antes de qualquer deslize: com transform aplicado, medir de novo faria o alvo oscilar.
+      const medidas = new Map<HTMLElement, { id: string; centro: number }[]>();
 
       function descobrirAlvo(x: number, y: number): AlvoArraste | null {
         const seletor = "[data-pane-tabbar],[data-pane-conteudo]";
@@ -57,11 +63,15 @@ export function TabDragProvider({ children }: { children: ReactNode }) {
         if (!el) return null;
         const paneBarra = el.getAttribute("data-pane-tabbar");
         if (paneBarra) {
-          const abas = [...el.querySelectorAll<HTMLElement>("[data-tab-id]")].filter((t) => t.dataset.tabId !== tab.tabId);
-          const indice = abas.filter((t) => {
-            const r = t.getBoundingClientRect();
-            return x > r.left + r.width / 2;
-          }).length;
+          let abas = medidas.get(el);
+          if (!abas) {
+            abas = [...el.querySelectorAll<HTMLElement>("[data-tab-id]")].filter((t) => t.dataset.tabId !== tab.tabId).map((t) => {
+              const r = t.getBoundingClientRect();
+              return { id: t.dataset.tabId ?? "", centro: r.left + r.width / 2 };
+            });
+            medidas.set(el, abas);
+          }
+          const indice = abas.filter((t) => x > t.centro).length;
           return { tipo: "aba", paneId: paneBarra, indice };
         }
         const r = el.getBoundingClientRect();
@@ -83,6 +93,29 @@ export function TabDragProvider({ children }: { children: ReactNode }) {
         }
       }
 
+      function mesmoAlvo(a: AlvoArraste | null, b: AlvoArraste | null) {
+        if (a === b) return true;
+        if (!a || !b || a.tipo !== b.tipo || a.paneId !== b.paneId) return false;
+        return a.tipo === "aba" ? a.indice === (b as typeof a).indice : a.zona === (b as typeof a).zona;
+      }
+
+      // Um quadro por vez: o estado do React só muda quando o alvo muda; o resto é transform direto no DOM.
+      function desenhar() {
+        quadro = 0;
+        const p = ultimo.current;
+        if (!p || !comecou) return;
+        const novoAlvo = descobrirAlvo(p.x, p.y);
+        const naPropriaBarra = novoAlvo?.tipo === "aba" && novoAlvo.paneId === tab.paneId;
+        if (!mesmoAlvo(novoAlvo, alvoAtual)) { alvoAtual = novoAlvo; setAlvo(novoAlvo); }
+        if (!elArrastada) {
+          elArrastada = document.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(tab.tabId)}"]`);
+          // Os primeiros pixels (limiar do clique) entram suavizados, sem "pulo" ao pegar a aba.
+          if (elArrastada) { const el = elArrastada; el.style.transition = "transform 120ms ease-out"; window.setTimeout(() => { el.style.transition = ""; }, 130); }
+        }
+        if (elArrastada) elArrastada.style.transform = naPropriaBarra ? `translate3d(${p.x - inicio.x}px,0,0) scale(1.03)` : "";
+        if (fantasma.current) fantasma.current.style.transform = `translate3d(${p.x + 12}px,${p.y + 12}px,0)`;
+      }
+
       function aoMover(ev: PointerEvent) {
         if (ev.pointerId !== pointerId) return;
         if (!comecou) {
@@ -92,9 +125,8 @@ export function TabDragProvider({ children }: { children: ReactNode }) {
           document.body.style.userSelect = "none";
           setArrastando(tab);
         }
-        alvoAtual = descobrirAlvo(ev.clientX, ev.clientY);
-        setAlvo(alvoAtual);
-        setPonteiro({ x: ev.clientX, y: ev.clientY });
+        ultimo.current = { x: ev.clientX, y: ev.clientY };
+        if (!quadro) quadro = requestAnimationFrame(desenhar);
       }
 
       function finalizar(soltar: boolean) {
@@ -103,10 +135,31 @@ export function TabDragProvider({ children }: { children: ReactNode }) {
         window.removeEventListener("pointercancel", aoCancelar);
         window.removeEventListener("keydown", aoTecla);
         encerrarGesto.current = null;
+        if (quadro) cancelAnimationFrame(quadro);
+        quadro = 0;
+        const solta = elArrastada;
+        const antes = solta && comecou && soltar && alvoAtual?.tipo === "aba" && alvoAtual.paneId === tab.paneId ? solta.getBoundingClientRect().left : null;
+        if (solta && antes === null) solta.style.transform = "";
+        ultimo.current = null;
         if (comecou) {
           document.body.style.cursor = "";
           document.body.style.userSelect = "";
           if (soltar && alvoAtual) aplicar(alvoAtual);
+          // Assenta a aba no lugar novo deslizando do ponto onde foi solta (FLIP), em vez de saltar.
+          if (solta && antes !== null) {
+            solta.style.zIndex = "20";
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+              solta.style.transition = "none";
+              solta.style.transform = "";
+              const delta = antes - solta.getBoundingClientRect().left;
+              if (Math.abs(delta) < 1) { solta.style.transition = ""; solta.style.zIndex = ""; return; }
+              solta.style.transform = `translate3d(${delta}px,0,0)`;
+              void solta.offsetWidth;
+              solta.style.transition = "transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1)";
+              solta.style.transform = "";
+              window.setTimeout(() => { solta.style.transition = ""; solta.style.zIndex = ""; }, 200);
+            }));
+          }
           // O clique que o navegador dispara depois de soltar não pode ativar a aba nem fechar nada.
           const engolir = (ev: MouseEvent) => {
             ev.stopPropagation();
@@ -117,7 +170,6 @@ export function TabDragProvider({ children }: { children: ReactNode }) {
         }
         setArrastando(null);
         setAlvo(null);
-        setPonteiro(null);
       }
       function aoSoltar(ev: PointerEvent) {
         if (ev.pointerId === pointerId) finalizar(true);
@@ -142,11 +194,15 @@ export function TabDragProvider({ children }: { children: ReactNode }) {
   return (
     <TabDragContext.Provider value={value}>
       {children}
-      {arrastando && ponteiro && (
+      {/* Dentro da própria barra a aba desliza no lugar (sem fantasma); fora dela, o rótulo acompanha o ponteiro. */}
+      {arrastando && !(alvo?.tipo === "aba" && alvo.paneId === arrastando.paneId) && (
         <div
           aria-hidden
-          className="pointer-events-none fixed z-[1000] max-w-[220px] truncate rounded-md border border-cyan/50 bg-surface-2 px-3 py-1.5 text-xs text-text-primary shadow-nav"
-          style={{ left: ponteiro.x + 12, top: ponteiro.y + 12 }}
+          ref={(el) => {
+            fantasma.current = el;
+            if (el && ultimo.current) el.style.transform = `translate3d(${ultimo.current.x + 12}px,${ultimo.current.y + 12}px,0)`;
+          }}
+          className="pointer-events-none fixed left-0 top-0 z-[1000] max-w-[220px] truncate rounded-md border border-cyan/50 bg-surface-2 px-3 py-1.5 text-xs text-text-primary shadow-nav will-change-transform"
         >
           {arrastando.titulo}
         </div>

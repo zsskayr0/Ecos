@@ -112,6 +112,9 @@ async fn pasta_trancada_some_do_app_inteiro_e_nao_aceita_escrita() {
     // Nada do conteúdo trancado aparece, em lugar nenhum.
     let notas = todas_notas(&app, t).await;
     assert!(!contem(&notas, "Querido diário") && contem(&notas, "Nota pública"), "{notas}");
+    let (st, visao) = chamar(&app, "GET", "/api/v1/notas?todas_as_pastas=true", t, None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(!contem(&visao, "Querido diário") && contem(&visao, "Nota pública"), "{visao}");
     let (_, tarefas) = chamar(&app, "GET", "/api/v1/tarefas", t, None).await;
     assert!(!contem(&tarefas, "advogado-xyz"), "{tarefas}");
     let (_, busca) = chamar(&app, "GET", "/api/v1/busca?q=segredodiarioxyz", t, None).await;

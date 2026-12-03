@@ -272,8 +272,22 @@ interface WorkspaceContextValue {
 
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 
+/**
+ * Só o que não muda: `dispatch` e a leitura do estado atual na hora em que for preciso. O conteúdo das abas usa isto
+ * em vez de `useWorkspace()`: assinar o estado inteiro fazia toda aba montada (Agenda, Notas, Tarefas…) re-renderizar
+ * a cada troca, arraste ou título de aba, e trocar ou soltar uma aba travava por 100–300 ms.
+ */
+export interface WorkspaceAcoes {
+  dispatch: Dispatch<WorkspaceAction>;
+  lerEstado: () => WorkspaceState;
+}
+
+const AcoesContext = createContext<WorkspaceAcoes | null>(null);
+
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [state, despachar] = useReducer(reducer, undefined, lerPersistido);
+  const estadoRef = useRef(state);
+  estadoRef.current = state;
   const [fechando, setFechando] = useState<string[]>([]);
   const fechandoRef = useRef<string[]>([]);
 
@@ -302,7 +316,20 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, [state]);
 
   const value = useMemo(() => ({ state, dispatch, fechando }), [state, dispatch, fechando]);
-  return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
+  const acoes = useMemo<WorkspaceAcoes>(() => ({ dispatch, lerEstado: () => estadoRef.current }), [dispatch]);
+  return <AcoesContext.Provider value={acoes}><WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider></AcoesContext.Provider>;
+}
+
+/** `dispatch` + estado lido na hora, sem re-renderizar quando o workspace muda. Para o conteúdo das abas. */
+export function useWorkspaceAcoes() {
+  const ctx = useContext(AcoesContext);
+  if (!ctx) throw new Error("useWorkspaceAcoes must be used inside <WorkspaceProvider>");
+  return ctx;
+}
+
+/** Versão para telas compartilhadas com o mobile (sem WorkspaceProvider). */
+export function useWorkspaceAcoesOpcional() {
+  return useContext(AcoesContext);
 }
 
 export function useWorkspace() {

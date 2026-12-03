@@ -4,7 +4,7 @@
 //! ativado) com o boost de recência da seção 4.3. Grava tudo em
 //! `feed_item`, que é o que `GET /feed` lê.
 
-use crate::db::{reindex, IndexDb};
+use crate::db::IndexDb;
 use crate::state::AppState;
 use chrono::{DateTime, Utc};
 use ecos_core::ranking::Scores;
@@ -40,11 +40,8 @@ pub fn iniciar(state: AppState) {
 }
 
 pub async fn executar_ciclo(state: &AppState) -> anyhow::Result<()> {
-    let resultado = reindex::reindexar_tudo(&state.db, &state.config.notes_root).await?;
-    if !resultado.erros.is_empty() {
-        tracing::warn!(erros = ?resultado.erros, "reindex encontrou arquivos inválidos");
-    }
-
+    // Sem reindex completo aqui: as rotas já aplicam o que escrevem (incremental) e o watcher cobre o que muda por
+    // fora. Antes este ciclo relia toda a árvore a cada 5 min, segurando a trava de escrita por 300–580 ms.
     recalcular_notas(&state.db).await?;
     recalcular_tarefas_encaixadas(&state.db).await?;
 

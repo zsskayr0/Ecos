@@ -12,6 +12,7 @@ use serde::Deserialize;
 use std::path::PathBuf;
 
 use crate::db::reindex::reindexar_tudo;
+use crate::db::reindex_incremental::{reindexar_itens, relativo as caminho_relativo, Mudanca};
 use crate::error::{AppError, AppResult, CampoInvalido};
 use crate::eventos_fs;
 use crate::middleware::auth_guard::UsuarioAutenticado;
@@ -31,6 +32,12 @@ where
     T: Deserialize<'de>,
 {
     Option::<T>::deserialize(deserializer).map(Some)
+}
+
+/// Aplica ao índice só os arquivos de evento que a rota escreveu ou removeu (antes: reindex completo a cada edição).
+async fn reindexar_eventos(state: &AppState, mudancas: Vec<Mudanca>) -> AppResult<()> {
+    reindexar_itens(&state.db, &state.config.notes_root, &mudancas).await?;
+    Ok(())
 }
 
 fn absoluto(state: &AppState, relativo: &str) -> PathBuf {
@@ -345,7 +352,7 @@ pub async fn criar(State(state): State<AppState>, Extension(usuario): Extension<
     };
     let caminho = naming::caminho_sem_colisao(&dir, &naming::sanitizar_nome_arquivo(&fm.titulo), "md");
     std::fs::write(&caminho, frontmatter::serialize(&fm, payload.descricao.as_deref().unwrap_or(""))?)?;
-    reindexar_tudo(&state.db, &state.config.notes_root).await?;
+    reindexar_eventos(&state, vec![Mudanca::Escrito(caminho_relativo(&state.config.notes_root, &caminho))]).await?;
     tracing::info!(evento_id = %fm.id, visibilidade = fm.visibilidade.como_str(), "evento criado");
     if fm.visibilidade == EventoVisibilidade::Google {
         crate::calendario::sync::agendar_envio(&state, &usuario.0);
@@ -376,10 +383,11 @@ async fn editar_evento(state: &AppState, usuario_id: &str, id: &str, f: impl FnO
         let destino = naming::caminho_sem_colisao(&dir, &naming::sanitizar_nome_arquivo(&fm.titulo), "md");
         std::fs::write(&destino, conteudo)?;
         std::fs::remove_file(&atual)?;
+        reindexar_eventos(state, vec![Mudanca::Escrito(caminho_relativo(&state.config.notes_root, &destino)), Mudanca::Removido(relativo)]).await?;
     } else {
         std::fs::write(&atual, conteudo)?;
+        reindexar_eventos(state, vec![Mudanca::Escrito(relativo)]).await?;
     }
-    reindexar_tudo(&state.db, &state.config.notes_root).await?;
     Ok(())
 }
 
@@ -541,7 +549,7 @@ pub async fn excluir(State(state): State<AppState>, Extension(usuario): Extensio
         return Err(AppError::new(ErrorCode::Conflict).with_message("Uma série só se apaga no Google Calendar. Aqui você pode cancelar uma ocorrência."));
     }
     crate::routes::lixeira::mover(&state, &relativo, "evento", &doc.front_matter.titulo, std::path::Path::new(""))?;
-    reindexar_tudo(&state.db, &state.config.notes_root).await?;
+    reindexar_eventos(&state, vec![Mudanca::Removido(relativo.clone())]).await?;
     tracing::info!(evento_id = %id, "evento excluído (lixeira)");
     // O `.md` já foi para a lixeira: o pedido de apagar no Google precisa sobreviver em outro lugar até ser enviado.
     if let Some(google_id) = doc.front_matter.google.event_id.clone() {

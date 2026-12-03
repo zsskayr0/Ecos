@@ -4,7 +4,18 @@ import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
  * Pilha de diálogos abertos: só o do topo reage ao Esc, então um popup dentro
  * de outro diálogo fecha primeiro (e não os dois de uma vez).
  */
-const pilha: symbol[] = [];
+const pilha: { id: symbol; fechar: () => void }[] = [];
+
+/**
+ * Fecha o diálogo do topo da pilha, se houver (o "voltar" do Android usa isto: antes de navegar para trás, ele fecha o que
+ * está por cima). Devolve `true` quando fechou algum.
+ */
+export function fecharDialogoDoTopo(): boolean {
+  const topo = pilha[pilha.length - 1];
+  if (!topo) return false;
+  topo.fechar();
+  return true;
+}
 
 /** Esc fecha o diálogo do topo da pilha enquanto `ativo`. */
 export function useEscFecha(ativo: boolean, onFechar: () => void) {
@@ -13,9 +24,9 @@ export function useEscFecha(ativo: boolean, onFechar: () => void) {
   useEffect(() => {
     if (!ativo) return;
     const id = Symbol("dialogo");
-    pilha.push(id);
+    pilha.push({ id, fechar: () => callback.current() });
     const aoTeclar = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || pilha[pilha.length - 1] !== id) return;
+      if (e.key !== "Escape" || e.defaultPrevented || pilha[pilha.length - 1]?.id !== id) return;
       e.preventDefault();
       e.stopPropagation();
       callback.current();
@@ -23,7 +34,7 @@ export function useEscFecha(ativo: boolean, onFechar: () => void) {
     document.addEventListener("keydown", aoTeclar);
     return () => {
       document.removeEventListener("keydown", aoTeclar);
-      const i = pilha.indexOf(id);
+      const i = pilha.findIndex((d) => d.id === id);
       if (i >= 0) pilha.splice(i, 1);
     };
   }, [ativo]);

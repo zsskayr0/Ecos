@@ -55,16 +55,22 @@ export function extrairEstrutura(corpo: string): TituloNota[] {
   return saida.filter((t) => t.nivel !== 7 || (contagem.get(chave(t.texto)) ?? 0) < 3);
 }
 
-/** Numeração hierárquica (1, 1.1, 1.1.1) relativa ao menor nível presente na nota. */
-export function numerarTitulos(titulos: { nivel: number }[]): string[] {
+/** Título que já traz número escrito ("2.2 Critérios", "1. Introdução", "3) Fim"); anos ("2024 em revisão") não contam. */
+const JA_NUMERADO = /^\d{1,3}(?:\.\d{1,3})*[.)]?\s/;
+
+/**
+ * Numeração hierárquica (1, 1.1, 1.1.1) relativa ao menor nível presente na nota. Título que já começa com número
+ * recebe "" (sem número automático por cima, que dava "2.2 0.2 Critérios"), mas continua contando na sequência.
+ */
+export function numerarTitulos(titulos: { nivel: number; texto?: string }[]): string[] {
   const base = Math.min(...titulos.map((t) => t.nivel));
   const cont: number[] = [];
-  return titulos.map(({ nivel }) => {
+  return titulos.map(({ nivel, texto }) => {
     const p = nivel - base;
     cont.length = p + 1;
     for (let i = 0; i < p; i++) cont[i] = cont[i] || 1;
     cont[p] = (cont[p] ?? 0) + 1;
-    return cont.join(".");
+    return texto && JA_NUMERADO.test(texto.trimStart()) ? "" : cont.join(".");
   });
 }
 
@@ -90,12 +96,12 @@ export function remarkSumario(opcoes: { numerar?: boolean; sumario?: boolean; an
   return () => (arvore: NoMd) => {
     const filhos = arvore.children ?? [];
     const titulos = filhos.filter((n) => n.type === "heading");
-    const numeros = titulos.length ? numerarTitulos(titulos.map((t) => ({ nivel: t.depth ?? 1 }))) : [];
+    const numeros = titulos.length ? numerarTitulos(titulos.map((t) => ({ nivel: t.depth ?? 1, texto: textoMd(t) }))) : [];
     const itens = titulos.map((t, i) => ({ nivel: t.depth ?? 1, texto: textoMd(t), linha: t.position?.start.line ?? i, numero: numeros[i] }));
     titulos.forEach((t, i) => {
       const linha = itens[i].linha;
       t.data = { ...t.data, hProperties: { ...((t.data?.hProperties as object) ?? {}), id: idTitulo(linha) } };
-      if (opcoes.numerar) t.children = [{ type: "text", value: `${numeros[i]} ` }, ...(t.children ?? [])];
+      if (opcoes.numerar && numeros[i]) t.children = [{ type: "text", value: `${numeros[i]} ` }, ...(t.children ?? [])];
     });
     if (!opcoes.sumario || itens.length < 2) return;
     const base = Math.min(...itens.map((i) => i.nivel));
@@ -109,7 +115,7 @@ export function remarkSumario(opcoes: { numerar?: boolean; sumario?: boolean; an
         const pai = topo.lista.children!.at(-1);
         if (pai) { const sub: NoMd = { type: "list", children: [] }; pai.children!.push(sub); topo = { nivel: it.nivel, lista: sub }; pilha.push(topo); }
       }
-      const rotulo = `${opcoes.numerar ? `${it.numero} ` : ""}${it.texto}`;
+      const rotulo = `${opcoes.numerar && it.numero ? `${it.numero} ` : ""}${it.texto}`;
       topo.lista.children!.push({ type: "listItem", children: [{ type: "paragraph", children: [{ type: "link", url: `#${opcoes.ancoraPrefixo ?? "user-content-"}${idTitulo(it.linha)}`, children: [{ type: "text", value: rotulo }] }] }] });
     }
     arvore.children = [raiz, ...filhos];

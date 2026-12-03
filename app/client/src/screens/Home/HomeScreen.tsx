@@ -9,7 +9,7 @@ import { useRefreshBus } from "@/lib/refresh-bus";
 import { useEspacoFiltro } from "@/lib/use-espaco-filtro";
 import { useEventosDoPeriodo } from "@/lib/eventos-agenda";
 import { useAbrirDocumento } from "@/lib/documento-popup";
-import { useWorkspaceOpcional } from "@/desktop/workspace-store";
+import { useWorkspaceAcoesOpcional } from "@/desktop/workspace-store";
 import { EstadoCarregando } from "@/components/common/EstadoCarregando";
 import { EstadoErro } from "@/components/common/EstadoErro";
 import { mensagemDeErro } from "@/lib/erros";
@@ -28,7 +28,7 @@ export function HomeScreen() {
   const { abrirCaptura } = useAppUI();
   const { versao } = useRefreshBus();
   const abrirDocumento = useAbrirDocumento();
-  const workspace = useWorkspaceOpcional();
+  const workspace = useWorkspaceAcoesOpcional();
   const navigate = useNavigate();
   const espaco = useEspacoFiltro();
   const agora = useMemo(() => new Date(), []);

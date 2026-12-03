@@ -12,7 +12,8 @@ export function GrupoDeslizante({ className = "", classeRealce = "rounded-md bg-
   useLayoutEffect(() => {
     const medir = () => {
       const el = raiz.current?.querySelector<HTMLElement>('[aria-pressed="true"],[aria-checked="true"]');
-      if (!el) { setCaixa((c) => (c ? null : c)); return; }
+      // Escondido (aba do workspace em segundo plano) ou sem opção marcada: o realce some e, ao voltar, reaparece já no lugar, sem deslizar de largura zero.
+      if (!el || !raiz.current?.offsetWidth || !el.offsetWidth) { setCaixa((c) => (c ? null : c)); setAnima((a) => (a ? false : a)); return; }
       const n = { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
       setCaixa((c) => (c && c.x === n.x && c.y === n.y && c.w === n.w && c.h === n.h ? c : n));
     };

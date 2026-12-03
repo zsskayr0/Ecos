@@ -17,6 +17,18 @@ export function rotuloCurto(url: string): string {
   } catch { return url; }
 }
 
+/** As Conexões da nota montam mais de uma vez (painel e rodapé): o mesmo conjunto de URLs vira um pedido só. */
+const titulosEmVoo = new Map<string, ReturnType<typeof links.titulos>>();
+function buscarTitulos(urls: string[], chave: string): ReturnType<typeof links.titulos> {
+  const emVoo = titulosEmVoo.get(chave);
+  if (emVoo) return emVoo;
+  const pedido = links.titulos(urls);
+  titulosEmVoo.set(chave, pedido);
+  const largar = () => { if (titulosEmVoo.get(chave) === pedido) titulosEmVoo.delete(chave); };
+  pedido.then(largar, largar);
+  return pedido;
+}
+
 /**
  * Título das páginas dos links externos. Otimista: usa o que já foi visto (guardado por 5 minutos) na hora e pergunta ao
  * servidor de novo, que também guarda em cache; só atualiza se algo mudou. Enquanto não há título vale o texto ou o domínio.
@@ -34,7 +46,7 @@ export function useTitulosExternos(externos: { url: string }[]): Record<string, 
     setTitulos((atual) => ({ ...guardados(), ...atual }));
     if (!urls.length) return;
     let ativo = true;
-    links.titulos(urls).then((r) => {
+    buscarTitulos(urls, chave).then((r) => {
       if (!ativo) return;
       for (const [u, t] of Object.entries(r.titulos)) guardarTituloPagina(u, t);
       setTitulos((atual) => (urls.every((u) => atual[u] === r.titulos[u]) ? atual : { ...atual, ...r.titulos }));

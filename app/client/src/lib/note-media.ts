@@ -15,16 +15,22 @@ export function anexosDaNota(corpo: string, notaId: string) {
   });
 }
 
-export function previewDaNota(corpo: string, notaId: string) {
+export function previewDaNota(corpo: string, notaId: string, limite = 240) {
   let texto = corpo;
   for (const item of anexosDaNota(corpo, notaId)) texto = texto.replace(item.referencia, "");
-  return textoParaPreview(texto).slice(0, 240);
+  return textoParaPreview(texto).slice(0, limite);
 }
 
 /** Texto curto de card deve ser legível, não o Markdown cru da nota. */
 function textoParaPreview(markdown: string) {
   return markdown
     .replace(/```[\s\S]*?```/g, " ")
+    .replace(/<[^>\n]+>/g, " ")
+    .replace(/^\s*\|?[\s:|-]*-[\s:|-]*\|?\s*$/gm, " ")
+    .replace(/\[\[([^\]|]*\|)?([^\]]*)\]\]/g, "$2")
+    .replace(/https?:\/\/\S+/g, " ")
+    .replace(/^\s*(?:-{3,}|={3,}|\*{3,})\s*$/gm, " ")
+    .replace(/\s\|\s|^\s*\||\|\s*$/gm, " ")
     .replace(/!?(?:\[([^\]]*)\])\([^)]*\)/g, "$1")
     .replace(/^\s{0,3}#{1,6}\s+/gm, "")
     .replace(/^\s{0,3}>\s?/gm, "")

@@ -125,6 +125,20 @@ async fn indice_incremental_igual_ao_completo_em_toda_operacao() {
     let (st, ev) = e.chamar("POST", "/api/v1/eventos", t, Some(json!({ "titulo": "Reunião", "inicio": inicio, "fim": fim, "tarefas": [id_t], "notas": [id_b] }))).await;
     ok(st, &ev);
     conferir(&e, "evento vinculado a tarefa e nota").await;
+    let id_ev = ev["id"].as_str().unwrap().to_string();
+    let (st, r) = e.chamar("PATCH", &format!("/api/v1/eventos/{id_ev}"), t, Some(json!({ "titulo": "Reunião de equipe" }))).await;
+    ok(st, &r);
+    conferir(&e, "renomear evento (arquivo muda de nome)").await;
+    let (st, r) = e.chamar("PUT", &format!("/api/v1/eventos/{id_ev}/vinculos"), t, Some(json!({ "tarefas": [id_t], "notas": [] }))).await;
+    ok(st, &r);
+    conferir(&e, "trocar os vínculos do evento").await;
+    let (st, r) = e.chamar("PUT", &format!("/api/v1/eventos/{id_ev}/vinculos"), t, Some(json!({ "tarefas": [id_t], "notas": [id_b] }))).await;
+    ok(st, &r);
+    let (st, ev2) = e.chamar("POST", "/api/v1/eventos", t, Some(json!({ "titulo": "Descartável", "inicio": inicio, "fim": fim }))).await;
+    ok(st, &ev2);
+    let (st, r) = e.chamar("DELETE", &format!("/api/v1/eventos/{}", ev2["id"].as_str().unwrap()), t, None).await;
+    ok(st, &r);
+    conferir(&e, "excluir evento").await;
 
     let (st, r) = e.chamar("DELETE", &format!("/api/v1/notas/{id_b}"), t, None).await;
     ok(st, &r);
@@ -187,4 +201,63 @@ async fn indice_incremental_igual_ao_completo_em_toda_operacao() {
     std::fs::remove_file(&arq).unwrap();
     ecos_app::db::reindex::reindexar_tudo(&e.state.db, &e.state.config.notes_root).await.unwrap();
     conferir(&e, "arquivo removido por fora").await;
+}
+
+/// Rotas que mexem em vários arquivos de uma vez (tags, renomeação com links, explorador, lixeira) passaram a
+/// reindexar só o que tocaram: o índice tem de continuar igual ao reconstruído.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn rotas_em_lote_mantem_indice_igual_ao_completo() {
+    let e = nova();
+    let (_, token) = e.admin("ana").await;
+    let t = Some(token.as_str());
+    let ok = |st: axum::http::StatusCode, c: &serde_json::Value| assert!(st.is_success(), "{c}");
+    let db = e.state.db.clone();
+    let caminho_de = |id: String| {
+        let db = db.clone();
+        async move { db.with(move |c| c.query_row("SELECT caminho_arquivo FROM nota WHERE id = ?1", [&id], |r| r.get::<_, String>(0))).await.unwrap() }
+    };
+
+    let (st, a) = e.chamar("POST", "/api/v1/notas", t, Some(json!({ "titulo": "Origem", "corpo": "texto", "tags": ["velha", "outra"] }))).await;
+    ok(st, &a);
+    let id_a = a["id"].as_str().unwrap().to_string();
+    let (st, b) = e.chamar("POST", "/api/v1/notas", t, Some(json!({ "titulo": "Cita", "corpo": "ver [[Origem]]", "tags": ["velha"] }))).await;
+    ok(st, &b);
+    let id_b = b["id"].as_str().unwrap().to_string();
+    let (st, r) = e.chamar("POST", "/api/v1/tarefas", t, Some(json!({ "titulo": "Tarefa com tag", "tags": ["velha"] }))).await;
+    ok(st, &r);
+    conferir(&e, "base do lote").await;
+
+    let (st, r) = e.chamar("PATCH", "/api/v1/tags", t, Some(json!({ "espaco": "pessoal", "de": "velha", "para": "nova" }))).await;
+    ok(st, &r);
+    conferir(&e, "renomear tag em vários arquivos").await;
+    let (st, r) = e.chamar("POST", "/api/v1/tags/mesclar", t, Some(json!({ "espaco": "pessoal", "origens": ["nova", "outra"], "destino": "junta" }))).await;
+    ok(st, &r);
+    conferir(&e, "mesclar tags").await;
+    let (st, r) = e.chamar("DELETE", "/api/v1/tags?espaco=pessoal&tag=junta", t, None).await;
+    ok(st, &r);
+    conferir(&e, "remover tag").await;
+
+    let (st, r) = e.chamar("POST", &format!("/api/v1/notas/{id_a}/renomear"), t, Some(json!({ "titulo": "Destino" }))).await;
+    ok(st, &r);
+    conferir(&e, "renomear reescrevendo links").await;
+    let desfazer = r["desfazer_id"].as_str().expect("a renomeação reescreveu a nota que cita").to_string();
+    let (st, r) = e.chamar("POST", &format!("/api/v1/renomeacoes/{desfazer}/desfazer"), t, None).await;
+    ok(st, &r);
+    conferir(&e, "desfazer renomeação").await;
+
+    // Explorador: caminhos lógicos são relativos à pasta do espaço.
+    let logico = |c: String| c.split_once('/').unwrap().1.to_string();
+    let (st, r) = e.chamar("POST", "/api/v1/arquivos/mover", t, Some(json!({ "itens": [logico(caminho_de(id_b.clone()).await)], "destino": "Arquivo/Fundo" }))).await;
+    ok(st, &r);
+    conferir(&e, "mover nota pelo explorador").await;
+    let (st, r) = e.chamar("POST", "/api/v1/arquivos/excluir", t, Some(json!({ "itens": [logico(caminho_de(id_b.clone()).await)] }))).await;
+    ok(st, &r);
+    conferir(&e, "excluir nota pelo explorador").await;
+    let lixo = std::fs::read_dir(e.raiz.join(".ecos/lixeira/documentos")).unwrap().flatten().next().unwrap().file_name().to_string_lossy().to_string();
+    let (st, r) = e.chamar("POST", &format!("/api/v1/lixeira/{lixo}/restaurar"), t, None).await;
+    ok(st, &r);
+    conferir(&e, "restaurar da lixeira").await;
+    let (st, r) = e.chamar("POST", "/api/v1/arquivos/mover", t, Some(json!({ "itens": ["Arquivo"], "destino": "Outra" }))).await;
+    ok(st, &r);
+    conferir(&e, "mover pasta pelo explorador").await;
 }

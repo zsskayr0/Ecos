@@ -33,15 +33,24 @@ function deslizar(area: HTMLElement, alvo: number) {
   animacao = window.requestAnimationFrame(passo);
 }
 
+// O CodeMirror chama o scrollHandler no meio da própria atualização, quando `coordsAtPos` é proibido (lançava "Reading
+// the editor layout isn't allowed during an update" a cada tecla e a rolagem caía na padrão). A posição do cursor é
+// lida na fase de medição seguinte, e a rolagem acontece na escrita dessa mesma medição.
 export const rolagemSuave = EditorView.scrollHandler.of((view, range) => {
   const area = areaQueRola(view.dom);
   if (!area) return false;
-  const topo = view.coordsAtPos(range.head, range.empty ? 1 : -1) ?? view.coordsAtPos(range.head);
-  if (!topo) return false;
-  const caixa = area.getBoundingClientRect();
-  const acima = caixa.top + MARGEM_TOPO - topo.top;
-  const abaixo = topo.bottom - (caixa.bottom - MARGEM_BASE);
-  if (acima > 0) deslizar(area, area.scrollTop - acima);
-  else if (abaixo > 0) deslizar(area, area.scrollTop + abaixo);
+  view.requestMeasure({
+    read: (v) => {
+      const topo = v.coordsAtPos(range.head, range.empty ? 1 : -1) ?? v.coordsAtPos(range.head);
+      if (!topo) return null;
+      const caixa = area.getBoundingClientRect();
+      return { acima: caixa.top + MARGEM_TOPO - topo.top, abaixo: topo.bottom - (caixa.bottom - MARGEM_BASE) };
+    },
+    write: (medida) => {
+      if (!medida) return;
+      if (medida.acima > 0) deslizar(area, area.scrollTop - medida.acima);
+      else if (medida.abaixo > 0) deslizar(area, area.scrollTop + medida.abaixo);
+    },
+  });
   return true;
 });

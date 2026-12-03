@@ -1,4 +1,8 @@
 /* Tabela GFM renderizada no editor ao vivo (tabela-widget.ts). */
+/* O conteúdo é item flex do `.cm-scroller`: com o `min-width: auto` padrão ele não encolhe abaixo da largura mínima de
+   uma tabela larga, e o editor inteiro alargava (as linhas paravam de quebrar e a altura pulava ao rolar). Com 0, a
+   tabela fica do tamanho do editor e rola sozinha na horizontal. */
+.cm-editor .cm-scroller > .cm-content { min-width: 0; }
 .cm-editor .cm-tabela-bloco { position: relative; margin: 4px 0; padding-top: 30px; width: fit-content; max-width: 100%; margin-left: -32px; padding-left: 32px; }
 .cm-editor .cm-tabela-rolagem { overflow-x: auto; cursor: text; }
 .cm-editor .cm-tabela {

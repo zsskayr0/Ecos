@@ -2,12 +2,13 @@ import { Unlink } from "lucide-react";
 import { SkeletonItens } from "@/components/common/SkeletonTelas";
 import { EstadoErro } from "@/components/common/EstadoErro";
 import { useEffect, useState } from "react";
+import { useIsDesktop } from "@/lib/use-viewport";
 import { useNavigate } from "react-router-dom";
-import { pastas, notas as notasApi, type NotaResumo } from "@/lib/api";
+import { listarTodasAsPaginas, pastas, notas as notasApi, type NotaResumo } from "@/lib/api";
 import { notaResumoParaView } from "@/lib/adapters";
 import { ListaDeItens } from "@/components/views/ListaDeItens";
 import { PastasGrade } from "@/components/views/PastasGrade";
-import { ViewModeToggle, useModoVisualizacao } from "@/components/common/ViewModeToggle";
+import { useModoVisualizacao } from "@/components/common/ViewModeToggle";
 import { useMinhasEquipes } from "@/lib/use-minhas-equipes";
 import { useAuth } from "@/lib/auth-context";
 import { BotaoImportarNotas, SoltarMarkdown } from "@/components/common/SoltarMarkdown";
@@ -16,52 +17,41 @@ import { useAppUI } from "@/lib/ui-context";
 import { caminhoPastaNaRota } from "@/lib/pasta-contexto";
 
 import { mensagemDeErro } from "@/lib/erros";
-/**
- * Notas — root-level folder grid (section 3.2), reading the real
- * `GET /api/v1/pastas`. GAP-10: the real response doesn't mark a subfolder
- * as Personal/Team (`app/server/src/routes/pastas.rs` doesn't return
- * `espaco` per subfolder, only per Nota/Documento inside it) — uniform
- * color until the backend exposes that.
- *
- * User feedback: "a parte de notas precisa ter as notas não catalogadas
- * (órfãs), sem tag ou pasta. como vou visualizar o resto delas?" — this
- * screen used to render only `subpastas`, so a Nota with no folder was
- * invisible here (it still showed up in Feed/Busca, but not while
- * browsing Notas). Now it also lists loose notes (`GET /notas`, no
- * `pasta` param — the backend already treats that as "raiz only", see
- * `notas::listar`), same card the Feed uses, with a Cards/Lista toggle.
- */
+/** As visualizações da raiz consultam as notas do espaço ativo, incluindo as que estão em pastas. */
 export function NotesRootScreen() {
+  const desktop = useIsDesktop();
   const navigate = useNavigate();
   const { equipes } = useMinhasEquipes();
   const { perfil } = useAuth();
   const { versao } = useRefreshBus();
   const { espacoAtivo, intercalarEquipes, filtroEquipeId } = useAppUI();
-  const [modo, setModo] = useModoVisualizacao("notas");
+  const [modo] = useModoVisualizacao("notas");
   const [subpastas, setSubpastas] = useState<{ caminho: string; nome: string; contagem_itens: number }[] | null>(null);
-  const [soltas, setSoltas] = useState<NotaResumo[] | null>(null);
+  const [notas, setNotas] = useState<NotaResumo[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [tentativa, setTentativa] = useState(0);
 
   useEffect(() => {
+    let vivo = true;
     setErro(null);
     const espaco = intercalarEquipes ? (filtroEquipeId ? `equipe:${filtroEquipeId}` : undefined) : espacoAtivo;
-    Promise.all([pastas.listar({ tipo: "nota", espaco }), notasApi.listar({ espaco, limit: 100 })])
+    Promise.all([pastas.listar({ tipo: "nota", espaco }), listarTodasAsPaginas((cursor) => notasApi.listar({ espaco, todas_as_pastas: true, cursor, limit: 100 }), () => vivo)])
       .then(([p, n]) => {
+        if (!vivo) return;
         setSubpastas(p.subpastas);
-        setSoltas(n.items);
+        setNotas(n);
       })
-      .catch((e) => setErro(mensagemDeErro(e, "Não foi possível carregar as pastas.")));
+      .catch((e) => { if (vivo) setErro(mensagemDeErro(e, "Não foi possível carregar as pastas.")); });
+    return () => { vivo = false; };
   }, [versao, tentativa, espacoAtivo, intercalarEquipes, filtroEquipeId]);
 
   return (
-    <SoltarMarkdown className="min-h-full px-4 pt-1">
+    <SoltarMarkdown className={desktop ? "flex h-full min-h-0 flex-col px-4 pt-1" : "min-h-full px-4 pt-1"}>
       <div className="mb-4 flex items-center justify-between gap-2">
         <h1 className="min-w-0 truncate font-display text-2xl text-text-primary">Notas</h1>
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           <BotaoImportarNotas />
           <button type="button" onClick={() => navigate("/notas/links-quebrados")} title="Links [[...]] sem nota de destino" aria-label="Links [[...]] sem nota de destino" className="flex shrink-0 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-text-muted hover:bg-surface-2 hover:text-text-primary max-sm:h-9 max-sm:w-9 max-sm:px-0"><Unlink size={16} className="sm:hidden" /><span className="max-sm:hidden">Links quebrados</span></button>
-          <ViewModeToggle modo={modo} onMudar={setModo} />
         </div>
       </div>
 
@@ -75,16 +65,12 @@ export function NotesRootScreen() {
         aoCriar={() => navigate("/notas/pasta/nova")}
       />
 
-      <p className="mb-2 mt-6 text-xs font-semibold uppercase tracking-wide text-text-muted">Sem pasta</p>
-      <div>
-        {soltas === null ? (
+      <p className="mb-2 mt-6 text-xs font-semibold uppercase tracking-wide text-text-muted">Todas as notas</p>
+      <div className={desktop ? "flex min-h-0 flex-1 flex-col" : undefined}>
+        {notas === null ? (
           erro ? null : <SkeletonItens modo={modo} tipo="nota" rotulo="Carregando…" />
-        ) : soltas.length === 0 ? (
-          <p className="py-6 text-center text-sm text-text-muted">
-            Nenhuma nota solta — tudo o que você tem está catalogado numa pasta.
-          </p>
         ) : (
-          <ListaDeItens chave="notas" tipoPastas="nota" mostrarCriada modo={modo} itens={soltas.map((n) => notaResumoParaView(n, equipes, perfil))} />
+          <ListaDeItens rolagemPropria abasEditaveis conta={perfil?.id} chave="notas" tipoPastas="nota" mostrarCriada modo={modo} itens={notas.map((n) => notaResumoParaView(n, equipes, perfil))} />
         )}
       </div>
     </SoltarMarkdown>

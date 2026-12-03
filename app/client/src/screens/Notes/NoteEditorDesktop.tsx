@@ -1,5 +1,5 @@
 import { pastaDoArquivo } from "@/lib/caminho-item";
-import { tabParaCorpo } from "@/components/common/TitleField";
+import { TituloQuebravel } from "@/components/common/TitleField";
 import { avisar } from "@/lib/toast";
 import { exportarDocumentosEmPdf } from "@/lib/exportar-pdf";
 import { avisarExcluido } from "@/lib/desfazer";
@@ -102,7 +102,10 @@ const CAMPO_TITULO = "ecos-input min-w-0 flex-1 !rounded-lg border border-border
 export function NoteEditorDesktop() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { notificar, versao } = useRefreshBus();
+  const { notificar: notificarApp, versao } = useRefreshBus();
+  /** O aviso mais recente veio deste editor (salvamento a cada pausa na digitação): não há o que conferir na própria nota. */
+  const avisoProprio = useRef(false);
+  const notificar = useCallback(() => { avisoProprio.current = true; notificarApp(); }, [notificarApp]);
   const modoFocus = useContext(ModoFocusDocumentoContext);
   const painelFocus = useContext(PainelFocusControleContext);
   const montagemPainel = useContext(PainelFocusTarefaContext);
@@ -182,6 +185,7 @@ export function NoteEditorDesktop() {
   // Exclusão feita fora desta janela (outra aba, outro aparelho, API): confere
   // se a nota ainda existe quando a janela volta ao foco e a cada mudança no app.
   const carregada = !!nota;
+  const conferidaPara = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (!id || !carregada) return;
     let ativo = true;
@@ -189,7 +193,13 @@ export function NoteEditorDesktop() {
       if (document.visibilityState === "hidden") return;
       notas.obter(id).catch((e) => { if (ativo && e instanceof ApiError && e.status === 404) setNaoEncontrada(true); });
     };
-    conferir();
+    // Antes, cada salvamento (a cada 4 s digitando) refazia o GET da própria nota. Agora só avisos de fora conferem.
+    const doProprioEditor = avisoProprio.current;
+    avisoProprio.current = false;
+    // A primeira passada vem logo depois da carga da nota, que acabou de buscá-la: conferir agora era o 2º GET igual.
+    const recemCarregada = conferidaPara.current !== id;
+    conferidaPara.current = id;
+    if (!doProprioEditor && !recemCarregada) conferir();
     window.addEventListener("focus", conferir);
     document.addEventListener("visibilitychange", conferir);
     return () => { ativo = false; window.removeEventListener("focus", conferir); document.removeEventListener("visibilitychange", conferir); };
@@ -527,7 +537,7 @@ export function NoteEditorDesktop() {
 
         <div ref={raizNota} className="flex min-w-0 flex-col gap-4">
           <div className={`flex min-w-0 items-center gap-3 ${modoFocus ? "border-b border-border pb-2" : ""}`}>
-            <input aria-label="Título da nota" value={valor.titulo} onChange={(e) => mudar({ titulo: e.target.value })} onBlur={() => void sincronizar()} placeholder="Título da nota" onKeyDown={tabParaCorpo} className={modoFocus ? CAMPO_TITULO_FOCUS : CAMPO_TITULO} />
+            <TituloQuebravel ariaLabel="Título da nota" value={valor.titulo} onChange={(titulo) => mudar({ titulo })} onBlur={() => void sincronizar()} placeholder="Título da nota" className={modoFocus ? CAMPO_TITULO_FOCUS : CAMPO_TITULO} />
             {!modoFocus && !acoesJanela && <BotaoCopiarCaminho variante="icone" tipo="nota" espaco={valor.espaco} pasta={valor.pasta} titulo={valor.titulo} />}
             {!modoFocus && escrevendo && !noPainel && <button type="button" onClick={() => setDetalhesAbertos((v) => !v)} aria-pressed={detalhesAbertos} aria-label="Detalhes da nota" title="Detalhes: pasta, tags, equipe e conexões" className="flex min-h-[52px] min-w-[52px] shrink-0 items-center justify-center rounded-xl border border-border text-text-secondary transition-colors hover:bg-surface-2 hover:text-text-primary aria-pressed:bg-surface-2"><PanelRight size={17} /></button>}
             {!modoFocus && <button type="button" onClick={() => alternarSumarioLateral()} aria-pressed={sumarioAberto} aria-label={rotuloSumario} title={rotuloSumario} className="flex min-h-[52px] min-w-[52px] shrink-0 items-center justify-center rounded-xl border border-border text-text-secondary transition-colors hover:bg-surface-2 hover:text-text-primary aria-pressed:bg-surface-2"><ListTree size={17} /></button>}

@@ -112,6 +112,12 @@ export function preencherCelula(el: HTMLElement, texto: string) {
 
 type Pos = { l: number; c: number };
 
+/** Medidas de `tabela-widget.css` (fonte 0,93em, linha 1,5, célula com 7px de respiro e borda) para a altura estimada. */
+const ALTURA_LINHA_CELULA = 22;
+const RESPIRO_CELULA = 15;
+/** Barra de comandos acima da tabela (padding-top 30px) mais as margens do bloco. */
+const BARRA_E_MARGEM = 38;
+
 /** Célula a focar quando o widget for recriado depois de gravar (o DOM antigo some no dispatch). */
 let focoPendente: (Pos & { de: number }) | null = null;
 /** Enquanto uma célula está em edição, a seleção do editor pode cair dentro da tabela (o foco do
@@ -121,7 +127,22 @@ let celulaEmEdicao = false;
 /** Tabela GFM mostrada como tabela; cada célula é editável e grava de volta o Markdown. */
 class TabelaWidget extends WidgetType {
   constructor(private readonly fonte: string, private readonly tabela: TabelaMd, private readonly de: number) { super(); }
-  eq(o: TabelaWidget) { return o.fonte === this.fonte && o.de === this.de; }
+  // Só o texto: digitar acima da tabela muda `de`, e recriar o DOM a cada tecla fazia a tabela piscar e remedir.
+  // `de` só serve para devolver o foco depois de gravar, e gravar sempre muda `fonte` (recria de qualquer jeito).
+  eq(o: TabelaWidget) { return o.fonte === this.fonte; }
+
+  /**
+   * Altura provável antes de a tabela ser desenhada. Sem isto o CodeMirror supunha poucas linhas e, ao medir a
+   * tabela de verdade (300 a 1.500 px), a nota "pulava" durante a rolagem. Conta as linhas que cada célula ocupa
+   * numa coluna de largura média (o editor tem ~85 caracteres por linha) e soma o espaço da barra de comandos.
+   */
+  get estimatedHeight() {
+    const colunas = Math.max(1, this.tabela.cabecalho.length);
+    const porLinha = Math.max(6, Math.floor(85 / colunas) - 3);
+    const linhasDaCelula = (c: string) => Math.max(1, Math.ceil((c?.length ?? 0) / porLinha));
+    const corpo = this.tabela.linhas.reduce((soma, l) => soma + Math.max(1, ...l.map(linhasDaCelula)) * ALTURA_LINHA_CELULA + RESPIRO_CELULA, 0);
+    return BARRA_E_MARGEM + ALTURA_LINHA_CELULA + RESPIRO_CELULA + corpo;
+  }
 
   toDOM(view: EditorView) {
     const bloco = document.createElement("div");

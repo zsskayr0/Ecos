@@ -5,6 +5,7 @@ import { ErrorBoundary } from "./components/common/ErrorBoundary";
 import { acompanharTemaDoSistema, aplicarTemaInicial } from "./lib/theme";
 import { aplicarPreferenciasAplicativo } from "./lib/preferencias-aplicativo";
 import { iniciarDicasEcos } from "./lib/dica-ecos";
+import { estaNoTauri } from "./lib/server-config";
 import "./styles/global.css";
 
 aplicarTemaInicial();
@@ -15,8 +16,11 @@ iniciarDicasEcos();
 // No navegador, mantém o shell e os arquivos já usados disponíveis quando a rede some.
 // O Tauri já empacota esses arquivos no aplicativo e não precisa de Service Worker.
 // Igual ao CACHE_SHELL de public/sw.js: sobe junto com ele sempre que o comportamento do Service Worker mudar.
-const CACHE_SW_ATUAL = "ecos-shell-v3";
-if (import.meta.env.PROD && "serviceWorker" in navigator && (location.protocol === "http:" || location.protocol === "https:")) {
+// O teste service-worker.test.ts confere que os dois nomes batem: com nomes diferentes, toda sessão nova apagava o
+// Service Worker como "velho" e recarregava a página, e o app nunca ficava guardado para abrir offline.
+const CACHE_SW_ATUAL = "ecos-shell-v4";
+// No Windows o Tauri serve o app em http://tauri.localhost; o WebView2 não deixa registrar Service Worker ali.
+if (import.meta.env.PROD && !estaNoTauri() && "serviceWorker" in navigator && (location.protocol === "http:" || location.protocol === "https:")) {
   window.addEventListener("load", () => {
     void (async () => {
       // Um perfil pode ter um Service Worker de versão anterior ativo (cache com outro nome). Ele atende os pedidos com

@@ -393,6 +393,9 @@ function LinhaNotificacao({ n, indice, revisada, selecionando, selecionada, aoSe
     if (moveu.current) window.setTimeout(() => { moveu.current = false; }, 0);
   }
 
+  const temDestino = !!n.acao_url?.startsWith("/");
+  // O botão diz o que vai acontecer: abrir a tarefa/nota, ou "Resolver" nos avisos que pedem uma ação (ex.: sincronização).
+  const rotuloAcao = /^\/tarefa\//.test(n.acao_url ?? "") ? "Abrir" : /^\/notas\/nota\//.test(n.acao_url ?? "") ? "Abrir" : "Resolver";
   const saiu = etapa === "saindo" || etapa === "recolhendo";
   const deslocamento = saiu ? direcao * 140 : dx;
   const progresso = Math.min(1, Math.abs(dx) / LIMITE_SWIPE_PX);
@@ -438,7 +441,8 @@ function LinhaNotificacao({ n, indice, revisada, selecionando, selecionada, aoSe
             if (moveu.current) return;
             if (segurou.current) { segurou.current = false; return; }
             if (selecionando) { aoSelecionar(); return; }
-            aoLer();
+            // Tocar no aviso abre o que ele aponta (tarefa, nota…) e já o marca como lido; sem destino, só marca como lido.
+            if (temDestino) aoResolver(); else aoLer();
           }}
           className="min-w-0 flex-1 text-left"
           aria-label={`${n.corpo}${n.lida ? "" : " (não lida)"}`}
@@ -465,8 +469,8 @@ function LinhaNotificacao({ n, indice, revisada, selecionando, selecionada, aoSe
           </p>
           <p className="mt-0.5 text-xs text-text-muted">{formatTempoRelativo(n.criado_em)}</p>
         </button>
-        {!revisada && !selecionando && n.acao_url?.startsWith("/") && (
-          <button type="button" data-sem-swipe onClick={aoResolver} className="min-h-10 shrink-0 self-center rounded-xl bg-surface-3 px-3 text-sm font-medium text-text-primary">Resolver</button>
+        {!revisada && !selecionando && temDestino && (
+          <button type="button" data-sem-swipe onClick={aoResolver} className="min-h-10 shrink-0 self-center rounded-xl bg-surface-3 px-3 text-sm font-medium text-text-primary">{rotuloAcao}</button>
         )}
         {!n.lida && !revisada && etapa === "parada" && <span aria-hidden className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-cyan" />}
       </div>

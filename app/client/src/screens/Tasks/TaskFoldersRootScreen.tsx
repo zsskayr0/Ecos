@@ -1,12 +1,13 @@
 import { SkeletonItens } from "@/components/common/SkeletonTelas";
 import { EstadoErro } from "@/components/common/EstadoErro";
 import { useEffect, useState } from "react";
+import { useIsDesktop } from "@/lib/use-viewport";
 import { useNavigate } from "react-router-dom";
-import { pastas, tarefas as tarefasApi, type TarefaResumo } from "@/lib/api";
+import { listarTodasAsPaginas, pastas, tarefas as tarefasApi, type TarefaResumo } from "@/lib/api";
 import { tarefaResumoParaView } from "@/lib/adapters";
 import { ListaDeItens } from "@/components/views/ListaDeItens";
 import { PastasGrade } from "@/components/views/PastasGrade";
-import { ViewModeToggle, useModoVisualizacao } from "@/components/common/ViewModeToggle";
+import { useModoVisualizacao } from "@/components/common/ViewModeToggle";
 import { useMinhasEquipes } from "@/lib/use-minhas-equipes";
 import { useAuth } from "@/lib/auth-context";
 import { useRefreshBus } from "@/lib/refresh-bus";
@@ -23,35 +24,39 @@ import { mensagemDeErro } from "@/lib/erros";
  * folder: its folder chip must be able to show the contents of any folder.
  */
 export function TaskFoldersRootScreen() {
+  const desktop = useIsDesktop();
   const navigate = useNavigate();
   const { equipes } = useMinhasEquipes();
   const { perfil } = useAuth();
   const { versao } = useRefreshBus();
   const { espacoAtivo, intercalarEquipes, filtroEquipeId } = useAppUI();
-  const [modo, setModo] = useModoVisualizacao("tarefas");
+  const [modo] = useModoVisualizacao("tarefas");
   const [subpastas, setSubpastas] = useState<{ caminho: string; nome: string; contagem_itens: number }[] | null>(null);
   const [tarefas, setTarefas] = useState<TarefaResumo[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [tentativa, setTentativa] = useState(0);
 
   useEffect(() => {
+    let vivo = true;
     setErro(null);
     // Não passe `pasta` aqui. A barra de filtros opera localmente sobre esta
     // lista; buscar só `pasta: ""` fazia qualquer pasta escolhida resultar
     // em zero itens, mesmo que ela tivesse tarefas.
     const espaco = intercalarEquipes ? (filtroEquipeId ? `equipe:${filtroEquipeId}` : undefined) : espacoAtivo;
-    Promise.all([pastas.listar({ tipo: "tarefa", espaco }), tarefasApi.listar({ espaco, limit: 100 })])
+    Promise.all([pastas.listar({ tipo: "tarefa", espaco }), listarTodasAsPaginas((cursor) => tarefasApi.listar({ espaco, cursor, limit: 100 }), () => vivo)])
       .then(([p, t]) => {
+        if (!vivo) return;
         setSubpastas(p.subpastas);
-        setTarefas(t.items);
+        setTarefas(t);
       })
-      .catch((e) => setErro(mensagemDeErro(e, "Não foi possível carregar as pastas.")));
+      .catch((e) => { if (vivo) setErro(mensagemDeErro(e, "Não foi possível carregar as pastas.")); });
+    return () => { vivo = false; };
   }, [versao, tentativa, espacoAtivo, intercalarEquipes, filtroEquipeId]);
 
   return (
-    <div className="px-4 pt-1">
-      <div className="mb-4 flex items-center justify-between">
-        <h1 className="font-display text-2xl text-text-primary">Pastas de Tarefas</h1>
+    <div className={`px-4 pt-1 ${desktop ? "flex h-full min-h-0 flex-col" : ""}`}>
+      <div className="mb-4 flex items-center justify-between gap-2">
+        <h1 className="min-w-0 truncate font-display text-2xl text-text-primary">Tarefas</h1>
       </div>
 
       {erro && <EstadoErro mensagem={erro} onTentarDeNovo={() => setTentativa((n) => n + 1)} />}
@@ -65,15 +70,11 @@ export function TaskFoldersRootScreen() {
       />
 
       <p className="mb-2 mt-6 text-xs font-semibold uppercase tracking-wide text-text-muted">Todas as tarefas</p>
-      <div>
+      <div className={desktop ? "flex min-h-0 flex-1 flex-col" : undefined}>
         {tarefas === null ? (
           erro ? null : <SkeletonItens modo={modo} tipo="tarefa" semFeedNoDesktop rotulo="Carregando…" />
-        ) : tarefas.length === 0 ? (
-          <p className="py-6 text-center text-sm text-text-muted">
-            Nenhuma tarefa criada ainda.
-          </p>
         ) : (
-          <ListaDeItens chave="tarefas" tipoPastas="tarefa" mostrarCriada pesquisavel placeholderBusca="Pesquisar em todas as tarefas…" modo={modo} semFeedNoDesktop acaoDireita={<ViewModeToggle modo={modo} onMudar={setModo} tarefas />} itens={tarefas.map((t) => tarefaResumoParaView(t, equipes, perfil))} />
+          <ListaDeItens rolagemPropria abasEditaveis conta={perfil?.id} chave="tarefas" tipoPastas="tarefa" mostrarCriada pesquisavel placeholderBusca="Pesquisar em todas as tarefas…" modo={modo} semFeedNoDesktop itens={tarefas.map((t) => tarefaResumoParaView(t, equipes, perfil))} />
         )}
       </div>
     </div>

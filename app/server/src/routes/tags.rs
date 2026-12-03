@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use crate::db::reindex::reindexar_tudo;
+use crate::db::reindex_incremental::{reindexar_itens, relativo, Mudanca};
 use crate::error::{AppError, AppResult, CampoInvalido};
 use crate::middleware::auth_guard::UsuarioAutenticado;
 use crate::state::AppState;
@@ -183,7 +184,9 @@ async fn aplicar(state: &AppState, usuario_id: &str, espaco: &str, origens: Vec<
 
     // Fase 2: grava; Fase 3: reindexa. Se o reindex falhar, devolve os arquivos como estavam.
     gravar_todos(&alteracoes)?;
-    if let Err(err) = reindexar_tudo(&state.db, &state.config.notes_root).await {
+    // Só os arquivos reescritos (antes: a árvore toda).
+    let mudancas: Vec<Mudanca> = alteracoes.iter().map(|a| Mudanca::Escrito(relativo(&state.config.notes_root, &a.caminho))).collect();
+    if let Err(err) = reindexar_itens(&state.db, &state.config.notes_root, &mudancas).await {
         desfazer(&alteracoes.iter().collect::<Vec<_>>());
         let _ = reindexar_tudo(&state.db, &state.config.notes_root).await;
         return Err(err.into());

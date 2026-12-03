@@ -23,6 +23,7 @@ const ESTILOS_CONCLUIDA = [
 const VISUALIZACOES_DESKTOP = [
   { valor: "tabela", rotulo: "Tabela", icone: LayoutList, cor: TOM.aco },
   { valor: "grade", rotulo: "Grade", icone: LayoutList, cor: TOM.aco },
+  { valor: "board", rotulo: "Board", icone: LayoutList, cor: TOM.aco },
   { valor: "kanban", rotulo: "Kanban", icone: Columns3, cor: TOM.violeta },
   { valor: "matriz", rotulo: "Matriz", icone: LayoutList, cor: TOM.ciano },
 ] as const;

@@ -98,9 +98,10 @@ fn montar(conn: &rusqlite::Connection, uid: &str, par: &Parametros, raiz_notas: 
     let args = || -> Vec<String> { espaco.iter().cloned().collect() };
     let teto = |restante: usize| if restante == usize::MAX { -1i64 } else { restante.saturating_add(1).min(i64::MAX as usize) as i64 };
 
-    // Tamanho: `stat` no disco, só quando pedido (`raiz_notas`; o Canvas pula). O índice ainda não guarda o tamanho.
+    // Tamanho vem do índice (`tamanho_bytes`, gravado no reindex). O `stat` no disco das notas (lento no Docker do
+    // Windows) só sobra para item ainda sem a coluna, e só quando pedido (`raiz_notas`).
     let tamanho_arquivo = |indice: Option<i64>, caminho: &str| indice.map(|t| t.max(0) as u64).or_else(|| raiz_notas.and_then(|r| std::fs::metadata(r.join(caminho)).ok().map(|m| m.len())));
-    let mut stmt = conn.prepare(&format!("SELECT n.id, n.titulo, n.espaco, n.caminho_arquivo, n.atualizado_em, NULL FROM nota n WHERE {vis_n}{} ORDER BY n.atualizado_em DESC LIMIT {}", filtro_espaco("n"), teto(restante)))?;
+    let mut stmt = conn.prepare(&format!("SELECT n.id, n.titulo, n.espaco, n.caminho_arquivo, n.atualizado_em, n.tamanho_bytes FROM nota n WHERE {vis_n}{} ORDER BY n.atualizado_em DESC LIMIT {}", filtro_espaco("n"), teto(restante)))?;
     for (i, linha) in stmt.query_map(rusqlite::params_from_iter(args()), |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, Option<i64>>(5)?)))?.enumerate() {
         let (id, titulo, espaco, caminho, atualizado_em, tam) = linha?;
         if i >= restante {
@@ -113,7 +114,7 @@ fn montar(conn: &rusqlite::Connection, uid: &str, par: &Parametros, raiz_notas: 
 
     restante = restante.saturating_sub(nos.len());
     let extra_t = if sem_concluidas { " AND t.status <> 'concluida'" } else { "" };
-    let mut stmt = conn.prepare(&format!("SELECT t.id, t.titulo, t.espaco, t.status, t.caminho_arquivo, t.atualizado_em, NULL FROM tarefa t WHERE {vis_t}{extra_t}{} ORDER BY t.atualizado_em DESC LIMIT {}", filtro_espaco("t"), teto(restante)))?;
+    let mut stmt = conn.prepare(&format!("SELECT t.id, t.titulo, t.espaco, t.status, t.caminho_arquivo, t.atualizado_em, t.tamanho_bytes FROM tarefa t WHERE {vis_t}{extra_t}{} ORDER BY t.atualizado_em DESC LIMIT {}", filtro_espaco("t"), teto(restante)))?;
     let antes = nos.len();
     for (i, linha) in stmt.query_map(rusqlite::params_from_iter(args()), |r| {
         Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, Option<String>>(5)?, r.get::<_, Option<i64>>(6)?))
@@ -128,7 +129,7 @@ fn montar(conn: &rusqlite::Connection, uid: &str, par: &Parametros, raiz_notas: 
     }
 
     restante = restante.saturating_sub(nos.len() - antes);
-    let mut stmt = conn.prepare(&format!("SELECT e.id, e.titulo, e.espaco, e.caminho_arquivo, e.atualizado_em, NULL FROM evento e WHERE {vis_e}{} ORDER BY e.atualizado_em DESC LIMIT {}", filtro_espaco("e"), teto(restante)))?;
+    let mut stmt = conn.prepare(&format!("SELECT e.id, e.titulo, e.espaco, e.caminho_arquivo, e.atualizado_em, e.tamanho_bytes FROM evento e WHERE {vis_e}{} ORDER BY e.atualizado_em DESC LIMIT {}", filtro_espaco("e"), teto(restante)))?;
     for (i, linha) in stmt.query_map(rusqlite::params_from_iter(args()), |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, Option<i64>>(5)?)))?.enumerate() {
         let (id, titulo, espaco, caminho, atualizado_em, tam) = linha?;
         if i >= restante {

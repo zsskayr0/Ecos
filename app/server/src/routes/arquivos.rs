@@ -12,6 +12,7 @@ use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
 use crate::db::reindex::reindexar_tudo;
+use crate::db::reindex_incremental::{reindexar_itens, relativo as rel_de, Mudanca};
 use crate::error::{AppError, AppResult, CampoInvalido};
 use crate::middleware::auth_guard::UsuarioAutenticado;
 use crate::routes::anexos_comuns::mime_por_extensao;
@@ -378,6 +379,21 @@ fn mover_dir(de: &Path, para: &Path) -> std::io::Result<()> {
 
 /// Move arquivos e pastas para outra pasta do mesmo espaço. Cada arquivo continua na sua árvore física; pastas
 /// se movem nas duas. Nome repetido no destino: arquivo ganha ` (2)`, pasta é recusada.
+/// Depois de mexer em arquivos pelo explorador: pasta ou PDF pedem o reindex completo (pastas vazias e documentos
+/// só ele cobre); `.md` vão pelo incremental; mídia e outros arquivos não estão no índice.
+async fn reindexar(state: &AppState, completo: bool, mudancas: &[Mudanca]) -> AppResult<()> {
+    if completo {
+        reindexar_tudo(&state.db, &state.config.notes_root).await?;
+    } else if !mudancas.is_empty() {
+        reindexar_itens(&state.db, &state.config.notes_root, mudancas).await?;
+    }
+    Ok(())
+}
+
+fn extensao(p: &Path) -> String {
+    p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase()
+}
+
 pub async fn mover(State(state): State<AppState>, Extension(usuario): Extension<UsuarioAutenticado>, Json(payload): Json<MoverPayload>) -> AppResult<Json<serde_json::Value>> {
     if payload.itens.is_empty() {
         return Err(invalido("itens", "nenhum item para mover"));
@@ -402,6 +418,7 @@ pub async fn mover(State(state): State<AppState>, Extension(usuario): Extension<
     let notes_root = state.config.notes_root.clone();
     let mut movidos = Vec::new();
     let mut falhas = Vec::new();
+    let (mut completo, mut mudancas) = (false, Vec::<Mudanca>::new());
 
     for item in &payload.itens {
         let nome = item.rsplit('/').next().unwrap_or(item).to_string();
@@ -415,6 +432,7 @@ pub async fn mover(State(state): State<AppState>, Extension(usuario): Extension<
             if com_pasta.iter().any(|r| r.join(&novo).exists()) {
                 Err(format!("já existe uma pasta \"{nome}\" no destino"))
             } else {
+                completo = true;
                 let mut erro = None;
                 for raiz in &com_pasta {
                     if let Err(e) = mover_dir(&raiz.join(item), &raiz.join(&novo)) {
@@ -452,6 +470,16 @@ pub async fn mover(State(state): State<AppState>, Extension(usuario): Extension<
                 }
                 Ok(destino)
             })();
+            if let Ok(destino) = &movido {
+                match extensao(destino).as_str() {
+                    "md" => {
+                        mudancas.push(Mudanca::Removido(rel_de(&notes_root, &arquivo)));
+                        mudancas.push(Mudanca::Escrito(rel_de(&notes_root, destino)));
+                    }
+                    "pdf" => completo = true,
+                    _ => {}
+                }
+            }
             movido
                 .map(|d| d.strip_prefix(&raiz).map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or(novo.clone()))
                 .map_err(|e| e.to_string())
@@ -467,7 +495,7 @@ pub async fn mover(State(state): State<AppState>, Extension(usuario): Extension<
         }
     }
     if !movidos.is_empty() {
-        reindexar_tudo(&state.db, &state.config.notes_root).await?;
+        reindexar(&state, completo, &mudancas).await?;
     }
     Ok(Json(serde_json::json!({ "movidos": movidos, "falhas": falhas })))
 }
@@ -547,8 +575,10 @@ pub async fn renomear(State(state): State<AppState>, Extension(usuario): Extensi
     // Só muda maiúscula/minúscula: no Windows o destino "já existe" (é o próprio item).
     let so_caixa = novo_nome.to_lowercase() == nome_atual.to_lowercase();
 
+    let (mut completo, mut mudancas) = (false, Vec::<Mudanca>::new());
     let com_pasta: Vec<&PathBuf> = raizes.iter().filter(|r| r.join(&payload.caminho).is_dir()).collect();
     if !com_pasta.is_empty() {
+        completo = true;
         if !so_caixa && raizes.iter().any(|r| r.join(&novo).exists()) {
             return Err(AppError::new(ErrorCode::Conflict).with_message(format!("Já existe \"{novo_nome}\" nesta pasta.")));
         }
@@ -565,10 +595,19 @@ pub async fn renomear(State(state): State<AppState>, Extension(usuario): Extensi
         if !so_caixa && raizes.iter().any(|r| r.join(&novo).exists()) {
             return Err(AppError::new(ErrorCode::Conflict).with_message(format!("Já existe \"{novo_nome}\" nesta pasta.")));
         }
-        std::fs::rename(&arquivo, arquivo.with_file_name(&novo_nome))?;
+        let destino = arquivo.with_file_name(&novo_nome);
+        std::fs::rename(&arquivo, &destino)?;
+        let (de, para) = (extensao(&arquivo), extensao(&destino));
+        completo |= de == "pdf" || para == "pdf";
+        if de == "md" {
+            mudancas.push(Mudanca::Removido(rel_de(&state.config.notes_root, &arquivo)));
+        }
+        if para == "md" {
+            mudancas.push(Mudanca::Escrito(rel_de(&state.config.notes_root, &destino)));
+        }
     }
     tracing::info!(de = %payload.caminho, para = %novo, "renomeado pelo explorador");
-    reindexar_tudo(&state.db, &state.config.notes_root).await?;
+    reindexar(&state, completo, &mudancas).await?;
     Ok(Json(serde_json::json!({ "caminho": novo })))
 }
 
@@ -601,19 +640,28 @@ pub async fn excluir(State(state): State<AppState>, Extension(usuario): Extensio
     let notes_root = state.config.notes_root.clone();
     let mut excluidos = Vec::new();
     let mut falhas = Vec::new();
+    let (mut completo, mut mudancas) = (false, Vec::<Mudanca>::new());
 
     for item in &payload.itens {
         let dirs: Vec<PathBuf> = raizes.iter().map(|r| r.join(item)).filter(|d| d.is_dir()).collect();
         let resultado: AppResult<()> = if !dirs.is_empty() {
+            completo = true;
             crate::routes::lixeira_arquivos::mover(&state, &fisica, item, &dirs)
         } else if let Some(arquivo) = localizar(&raizes, item) {
             let relativo = crate::db::reindex_incremental::relativo(&notes_root, &arquivo);
             match item_indexado(&state, relativo.clone()).await? {
                 Some((tarefa, id, titulo)) => {
                     let anexos = arquivo.parent().map(|p| p.join("_anexos").join(&id)).unwrap_or_default();
-                    crate::routes::lixeira::mover(&state, &relativo, if tarefa { "tarefa" } else { "nota" }, &titulo, &anexos)
+                    let r = crate::routes::lixeira::mover(&state, &relativo, if tarefa { "tarefa" } else { "nota" }, &titulo, &anexos);
+                    if r.is_ok() {
+                        mudancas.push(Mudanca::Removido(relativo));
+                    }
+                    r
                 }
-                None => crate::routes::lixeira_arquivos::mover(&state, &fisica, item, &[arquivo]),
+                None => {
+                    completo |= matches!(extensao(&arquivo).as_str(), "md" | "pdf");
+                    crate::routes::lixeira_arquivos::mover(&state, &fisica, item, &[arquivo])
+                }
             }
         } else {
             Err(AppError::new(ErrorCode::NotFound))
@@ -627,7 +675,7 @@ pub async fn excluir(State(state): State<AppState>, Extension(usuario): Extensio
         }
     }
     if !excluidos.is_empty() {
-        reindexar_tudo(&state.db, &notes_root).await?;
+        reindexar(&state, completo, &mudancas).await?;
     }
     Ok(Json(serde_json::json!({ "excluidos": excluidos, "falhas": falhas })))
 }
@@ -732,7 +780,7 @@ pub async fn enviar(
         return Err(AppError::new(ErrorCode::InternalError).with_message("Não foi possível guardar o arquivo. Verifique o espaço em disco e tente de novo."));
     }
     if categoria(&final_nome) == "markdown" {
-        reindexar_tudo(&state.db, &state.config.notes_root).await?;
+        reindexar_itens(&state.db, &state.config.notes_root, &[Mudanca::Escrito(rel_de(&state.config.notes_root, &destino))]).await?;
     }
     tracing::info!(caminho = %juntar(&q.pasta, &final_nome), bytes = bytes.len(), "arquivo enviado pelo explorador");
     Ok(Json(serde_json::json!({ "caminho": juntar(&q.pasta, &final_nome), "nome": final_nome })))

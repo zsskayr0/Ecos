@@ -10,10 +10,16 @@ import { modoEfetivo, type ModoVisualizacao } from "@/components/common/ViewMode
 import { useIsDesktop } from "@/lib/use-viewport";
 import type { FeedItem, Tarefa } from "@/lib/types";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useJanelaRender } from "@/lib/use-janela-render";
 import { Check, ChevronDown, Flag, FolderInput, Loader2, Users, X } from "lucide-react";
 import { equipes, pastas, tarefas, notas } from "@/lib/api";
 import { useRefreshBus } from "@/lib/refresh-bus";
 import { GradeItens } from "./GradeItens";
+import { TIPOS, VisualizacoesPersonalizadas } from "./VisualizacoesPersonalizadas";
+import { LayoutVisualizacao } from "./LayoutVisualizacao";
+import { useMenuDoItem } from "./MenuDoItem";
+import { aplicaEscopoDePastas, aplicaRegrasDaVisao, modoDaVisualizacao, ordenarVisualizacoes, visualizacoesDaConta, type LayoutVisao, type VisualizacaoPersonalizada } from "@/lib/visualizacoes";
+import { lerPreferenciasAplicativo, salvarPreferenciasAplicativo } from "@/lib/preferencias-aplicativo";
 import { BarraFiltros } from "./filtros/BarraFiltros";
 import { canonicaTag } from "@/lib/tags";
 import { chaveDoDono, ESTADO_VAZIO, estadoInicial, filtrar, ordenarComDirecao, pastaDoItem, type EstadoFiltros, type Ordem } from "./filtros/modelo";
@@ -25,6 +31,12 @@ import { comStatusOtimista, definirStatusOtimista, reconciliarStatusOtimista, us
 import { mensagemDeErro } from "@/lib/erros";
 interface Props {
   itens: FeedItem[];
+  /** Pasta aberta na tela ("" = raiz): o escopo de pastas da Visão é medido a partir dela. Os itens devem vir de todas as pastas. */
+  pastaBase?: string;
+  conta?: string;
+  abasEditaveis?: boolean;
+  /** Desktop: a lista ocupa o resto da altura e só o corpo da visualização rola (o pai precisa ser uma coluna flex de altura fixa). */
+  rolagemPropria?: boolean;
   modo: ModoVisualizacao;
   /** Identifica a tela para guardar as larguras das colunas da tabela. */
   chave: string;
@@ -58,13 +70,33 @@ function lerFiltros(chave: string): EstadoFiltros | null {
 }
 
 /** Uma lista de notas e/ou tarefas em qualquer das visualizações: feed (cards), lista compacta, tabela ou grade. */
-export function ListaDeItens({ itens: itensDoServidor, modo, chave, mostrarCriada, mostrarMotivo, exibirFiltros = true, chaveFiltros, tipoPastas = "ambos", selecionavel = true, pesquisavel = false, placeholderBusca, acaoDireita, semFeedNoDesktop = false }: Props) {
+export function ListaDeItens(props: Props) {
+  return <ListaDeItensNoContexto key={`${props.conta ?? ""}:${props.chaveFiltros ?? props.chave}`} {...props} />;
+}
+
+function ListaDeItensNoContexto({ itens: itensDoServidor, modo, chave, mostrarCriada, mostrarMotivo, exibirFiltros = true, chaveFiltros, tipoPastas = "ambos", selecionavel = true, pesquisavel = false, placeholderBusca, acaoDireita, semFeedNoDesktop = false, conta, abasEditaveis, rolagemPropria = false, pastaBase = "" }: Props) {
   const sobrepostos = useStatusOtimista();
-  const itens = useMemo(() => comStatusOtimista(itensDoServidor, sobrepostos) as FeedItem[], [itensDoServidor, sobrepostos]);
   useEffect(() => { reconciliarStatusOtimista(itensDoServidor); }, [itensDoServidor]);
   const chaveDosFiltros = chaveFiltros ?? chave;
   const desktop = useIsDesktop();
+  const contexto = abasEditaveis && (chave === "notas" || chave === "tarefas") ? chave : null;
+  const [visualizacoes, setVisualizacoes] = useState(() => visualizacoesDaConta(lerPreferenciasAplicativo()));
+  // A visualização escolhida vale para todas as pastas (por conta e tipo: notas ou tarefas), e sobrevive a recarregar a página.
+  const chaveSelecao = `ecos:visualizacao-personalizada:${conta ?? ""}:${contexto ?? chaveDosFiltros}`;
+  const [idVisualizacao, setIdVisualizacao] = useState<string | null>(() => { try { return localStorage.getItem(chaveSelecao); } catch { return null; } });
+  const visoesDoContexto = visualizacoes.filter((v) => v.contexto === contexto);
   const efetivo = modoEfetivo(modo, desktop, semFeedNoDesktop);
+  const visualizacaoAtiva = visoesDoContexto.find((v) => v.id === idVisualizacao)
+    ?? visoesDoContexto.find((v) => v.id === `inicial:${contexto}:${efetivo}`)
+    ?? ordenarVisualizacoes(visoesDoContexto)[0]?.visao;
+  const itens = useMemo(() => comStatusOtimista(itensDoServidor, sobrepostos) as FeedItem[], [itensDoServidor, sobrepostos]);
+  const [modosLocais, setModosLocais] = useState<Record<string, LayoutVisao>>(() => {
+    try { return JSON.parse(localStorage.getItem(`ecos:layout-local:${conta ?? ""}`) ?? "{}") ?? {}; }
+    catch { return {}; }
+  });
+  const chaveModoLocal = `${visualizacaoAtiva?.id}:${desktop ? "desktop" : "mobile"}`;
+  const modoLocal = TIPOS.find((tipo) => tipo.valor === modosLocais[chaveModoLocal] && (!tipo.tarefas || contexto === "tarefas"))?.valor;
+  const layout = visualizacaoAtiva ? modoLocal ?? modoDaVisualizacao(visualizacaoAtiva, desktop) : efetivo;
   const [selecionados, setSelecionados] = useState<Set<string>>(new Set());
   const [pastasDisponiveis, setPastasDisponiveis] = useState<{ caminho: string; nome: string }[]>([]);
   const [menuMoverAberto, setMenuMoverAberto] = useState(false);
@@ -72,14 +104,42 @@ export function ListaDeItens({ itens: itensDoServidor, modo, chave, mostrarCriad
   const [menuEquipeAberto, setMenuEquipeAberto] = useState(false);
   const [equipesDisponiveis, setEquipesDisponiveis] = useState<{ id: string; nome: string }[]>([]);
   // Concluídas não poluem a visão operacional; ficam a um clique de distância no filtro de status.
-  const temTarefas = itens.some((item) => item.tipo === "tarefa");
-  const [estadoFiltros, setEstadoFiltros] = useState<EstadoFiltros>(() => (exibirFiltros ? lerFiltros(chaveDosFiltros) : null) ?? (exibirFiltros ? estadoInicial(temTarefas) : ESTADO_VAZIO));
+  const temTarefas = tipoPastas === "tarefa" || itens.some((item) => item.tipo === "tarefa");
+  const [estadoFiltros, setEstadoFiltros] = useState<EstadoFiltros>(() => visualizacaoAtiva?.filtros ?? (exibirFiltros ? lerFiltros(chaveDosFiltros) : null) ?? (exibirFiltros ? estadoInicial(temTarefas) : ESTADO_VAZIO));
+  const filtrosDaVisualizacao = JSON.stringify(visualizacaoAtiva?.filtros ?? null);
+
+  useEffect(() => {
+    const atualizar = () => setVisualizacoes(visualizacoesDaConta(lerPreferenciasAplicativo()));
+    window.addEventListener("ecos:preferencias-aplicativo", atualizar);
+    return () => window.removeEventListener("ecos:preferencias-aplicativo", atualizar);
+  }, []);
+
+  function selecionarVisualizacao(id: string | null) {
+    const escolhida = visualizacoesDaConta(lerPreferenciasAplicativo()).find((v) => v.id === id && v.contexto === contexto);
+    setIdVisualizacao(escolhida?.id ?? null);
+    try { if (escolhida) localStorage.setItem(chaveSelecao, escolhida.id); else localStorage.removeItem(chaveSelecao); } catch { /* sem armazenamento */ }
+    setEstadoFiltros(escolhida?.filtros ?? lerFiltros(chaveDosFiltros) ?? estadoInicial(temTarefas));
+  }
+  function salvarVisualizacao(v: VisualizacaoPersonalizada) {
+    const prefs = lerPreferenciasAplicativo();
+    const anteriores = visualizacoesDaConta(prefs);
+    salvarPreferenciasAplicativo({ ...prefs, visualizacoesIniciadas: true, visualizacoes: anteriores.some((item) => item.id === v.id) ? anteriores.map((item) => item.id === v.id ? v : item) : [...anteriores, v] });
+  }
+  function excluirVisualizacao(id: string) {
+    const prefs = lerPreferenciasAplicativo();
+    salvarPreferenciasAplicativo({ ...prefs, visualizacoesIniciadas: true, visualizacoes: visualizacoesDaConta(prefs).filter((v) => v.id !== id) });
+  }
+  useEffect(() => {
+    if (visualizacaoAtiva) setEstadoFiltros(visualizacaoAtiva.filtros);
+  }, [visualizacaoAtiva?.id, filtrosDaVisualizacao]);
   const [processando, setProcessando] = useState(false);
   const [erroAcao, setErroAcao] = useState<string | null>(null);
   const ancora = useRef<string | null>(null);
   const { notificar } = useRefreshBus();
   const chaveDo = (item: FeedItem) => `${item.tipo}:${item.id}`;
-  const itensVisiveis = exibirFiltros ? ordenarComDirecao(filtrar(itens, estadoFiltros), estadoFiltros.ordem, estadoFiltros.ordemDirecao) : itens;
+  const itensVisiveis = useMemo(() => exibirFiltros
+    ? ordenarComDirecao(filtrar(aplicaEscopoDePastas(itens, visualizacaoAtiva?.escopoPastas, pastaBase), estadoFiltros).filter((item) => aplicaRegrasDaVisao(item, visualizacaoAtiva)), estadoFiltros.ordem, estadoFiltros.ordemDirecao)
+    : itens, [exibirFiltros, itens, estadoFiltros, visualizacaoAtiva, pastaBase]);
   const [itensAnimados, setItensAnimados] = useState<FeedItem[]>(itensVisiveis);
   const [saindo, setSaindo] = useState<Set<string>>(new Set());
   const [entrando, setEntrando] = useState<Set<string>>(new Set());
@@ -103,7 +163,7 @@ export function ListaDeItens({ itens: itensDoServidor, modo, chave, mostrarCriad
     return () => window.clearTimeout(timer);
   }, [assinaturaVisivel]);
 
-  useEffect(() => { try { localStorage.setItem(`ecos:filtros3:${chaveDosFiltros}`, JSON.stringify(estadoFiltros)); } catch { /* cache indisponível */ } }, [chaveDosFiltros, estadoFiltros]);
+  useEffect(() => { if (!contexto) try { localStorage.setItem(`ecos:filtros3:${chaveDosFiltros}`, JSON.stringify(estadoFiltros)); } catch { /* cache indisponível */ } }, [chaveDosFiltros, estadoFiltros, contexto]);
 
   useEffect(() => {
     let ativo = true;
@@ -240,8 +300,10 @@ export function ListaDeItens({ itens: itensDoServidor, modo, chave, mostrarCriad
     if (p && p.id === e.pointerId && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 10) soltarPressao();
   }
   const modoSelecao = selecionados.size > 0;
+  const menuDoItem = useMenuDoItem(itensVisiveis, selecionados);
+  const aoClicarDireito = (e: React.MouseEvent, item: FeedItem) => { e.preventDefault(); if (!engolirClique.current) menuDoItem.abrirEm(item, e.clientX, e.clientY); };
   const selecionado = (item: FeedItem) => selecionados.has(chaveDo(item));
-  const envolver = (item: FeedItem, filho: React.ReactNode, estaSaindo = false, estaEntrando = false) => !selecionavel ? <div key={`${item.tipo}-${item.id}`} className={estaSaindo ? "ecos-item-sai pointer-events-none" : estaEntrando ? "ecos-item-entra" : ""}>{filho}</div> : <div key={`${item.tipo}-${item.id}`} onPointerDown={(e) => aoPressionar(e, item)} onPointerMove={aoMoverPressao} onPointerUp={soltarPressao} onPointerCancel={soltarPressao} onContextMenu={(e) => { if (engolirClique.current) e.preventDefault(); }} onClickCapture={(e) => { if (engolirClique.current) { engolirClique.current = false; e.preventDefault(); e.stopPropagation(); return; } selecionar(e, item); }} className={`group relative [@media(hover:none)]:select-none ${modoSelecao ? "[&>button]:pl-10 [&>article]:pl-10" : "[@media(hover:hover)]:[&>button]:pl-10 [@media(hover:hover)]:[&>article]:pl-10"} ${estaSaindo ? "ecos-item-sai pointer-events-none" : estaEntrando ? "ecos-item-entra" : ""} ${selecionado(item) ? "rounded-card ring-2 ring-steel-400 ring-offset-2 ring-offset-base" : ""}`}><input data-ecos-selection-control type="checkbox" checked={selecionado(item)} readOnly aria-label={`Selecionar ${item.titulo || "item"}`} title="Selecionar — Shift seleciona um intervalo" className={`absolute left-3 top-3 z-10 h-5 w-5 cursor-pointer appearance-none rounded-md border-2 border-text-muted bg-surface-1 shadow-sm transition-all checked:border-steel-400 checked:bg-steel-500 checked:after:block checked:after:pl-[3px] checked:after:text-[13px] checked:after:leading-[15px] checked:after:text-white checked:after:content-['✓'] hover:border-steel-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-steel-400 ${modoSelecao ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0 [@media(hover:hover)]:group-hover:pointer-events-auto [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:pointer-events-auto [@media(hover:hover)]:group-focus-within:opacity-100"}`} />{filho}</div>;
+  const envolver = (item: FeedItem, filho: React.ReactNode, estaSaindo = false, estaEntrando = false, naGrade: boolean | "coluna" | "linha" | "nota" = false) => !selecionavel ? <div key={`${item.tipo}-${item.id}`} onContextMenu={(e) => aoClicarDireito(e, item)} className={estaSaindo ? "ecos-item-sai pointer-events-none" : estaEntrando ? "ecos-item-entra" : ""}>{filho}</div> : <div key={`${item.tipo}-${item.id}`} onPointerDown={(e) => aoPressionar(e, item)} onPointerMove={aoMoverPressao} onPointerUp={soltarPressao} onPointerCancel={soltarPressao} onContextMenu={(e) => aoClicarDireito(e, item)} onClickCapture={(e) => { if (engolirClique.current) { engolirClique.current = false; e.preventDefault(); e.stopPropagation(); return; } selecionar(e, item); }} className={`group relative [@media(hover:none)]:select-none ${naGrade === "nota" ? "" : naGrade === "linha" ? (modoSelecao ? "[&_[data-icone-linha]]:opacity-0" : "[@media(hover:hover)]:group-hover:[&_[data-icone-linha]]:opacity-0 [@media(hover:hover)]:group-focus-within:[&_[data-icone-linha]]:opacity-0") : naGrade ? (modoSelecao ? "[&_[data-titulo-grade]]:pl-[22px]" : "") : modoSelecao ? "[&>button]:pl-10 [&>article]:pl-10" : "[@media(hover:hover)]:[&>button]:pl-10 [@media(hover:hover)]:[&>article]:pl-10"} ${estaSaindo ? "ecos-item-sai pointer-events-none" : estaEntrando ? "ecos-item-entra" : ""} ${selecionado(item) ? "rounded-card ring-2 ring-steel-400 ring-offset-2 ring-offset-base" : ""}`}>{naGrade !== "nota" && <input data-ecos-selection-control type="checkbox" checked={selecionado(item)} readOnly aria-label={`Selecionar ${item.titulo || "item"}`} className={`absolute z-10 cursor-pointer appearance-none ${naGrade === "linha" ? "left-2 top-1/2 h-4 w-4 -translate-y-1/2 rounded-[5px]" : naGrade ? `${naGrade === "coluna" ? "left-3 top-[13px]" : "left-4 top-[22px]"} h-4 w-4 rounded-[5px]` : "left-3 top-3 h-5 w-5 rounded-md"} border-2 border-text-muted bg-surface-1 shadow-sm transition-all checked:border-steel-400 checked:bg-steel-500 checked:after:block checked:after:pl-[3px] checked:after:text-[13px] checked:after:leading-[15px] checked:after:text-white checked:after:content-['✓'] hover:border-steel-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-steel-400 ${modoSelecao ? "pointer-events-auto opacity-100" : naGrade && naGrade !== "linha" ? "pointer-events-none opacity-0" : "pointer-events-none opacity-0 [@media(hover:hover)]:group-hover:pointer-events-auto [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:pointer-events-auto [@media(hover:hover)]:group-focus-within:opacity-100"}`} />}{filho}</div>;
   const acoes = <BarraSelecao aberta={itensSelecionados.length > 0} rotulo="Ações para itens selecionados">
     <span className="px-2 text-sm font-medium text-text-primary">{itensSelecionados.length} selecionado{itensSelecionados.length === 1 ? "" : "s"}</span>
     <div className="relative"><button type="button" onClick={() => { setMenuMoverAberto((aberto) => !aberto); setMenuPrioridadeAberto(false); setMenuEquipeAberto(false); }} disabled={processando} className="flex min-h-10 items-center gap-2 rounded-lg bg-surface-2 px-3 text-sm text-text-primary hover:bg-surface-3 disabled:opacity-40"><FolderInput size={16} className="text-steel-300" />Mover<ChevronDown size={15} /></button>{menuMoverAberto && <div role="menu" className="absolute left-0 top-full z-30 mt-1 max-h-64 w-56 overflow-y-auto rounded-xl border border-border bg-surface-1 p-1 shadow-nav"><button type="button" role="menuitem" onClick={() => void moverSelecionados(null)} className="flex min-h-10 w-full items-center rounded-lg px-3 text-left text-sm text-text-primary hover:bg-surface-2">Sem pasta</button><ArvorePastas opcoes={pastasDisponiveis.map((p) => ({ valor: p.caminho, rotulo: p.nome, pasta: true }))} valores={[]} onSelect={(p) => void moverSelecionados(p)} /></div>}</div>
@@ -279,8 +341,19 @@ export function ListaDeItens({ itens: itensDoServidor, modo, chave, mostrarCriad
   }, [itens]);
   // Modo Slide (aberto pela janela da tarefa): anda pelas tarefas que esta lista mostra agora, na ordem e com os filtros escolhidos.
   useEffect(() => { if (desktop) publicarTarefasDoSlide(itensVisiveis.filter((item): item is Tarefa => item.tipo === "tarefa")); }, [desktop, assinaturaVisivel]);
+  const filtros = <BarraFiltros key={visualizacaoAtiva?.id} estado={estadoFiltros} onChange={setEstadoFiltros} contexto={{ equipes: equipesDisponiveis, pastas: pastasDoFiltro, tags: tagsDoFiltro, donos: donosDoFiltro }} visiveis={itensVisiveis.length} total={itens.length} temTarefas={temTarefas} pesquisavel={pesquisavel || !!contexto} placeholderBusca={placeholderBusca} acaoDireita={acaoDireita} emMenu={!!contexto} base={visualizacaoAtiva?.filtros}
+    salvarNaVisualizacao={visualizacaoAtiva && JSON.stringify(estadoFiltros) !== filtrosDaVisualizacao ? () => salvarVisualizacao({ ...visualizacaoAtiva, filtros: estadoFiltros }) : undefined} />;
+  const abas = contexto && <VisualizacoesPersonalizadas contexto={contexto} visualizacoes={visoesDoContexto} ativa={visualizacaoAtiva?.id ?? null} modo={visualizacaoAtiva?.modo ?? modo} filtros={visualizacaoAtiva ? estadoFiltros : estadoInicial(temTarefas)} selecionar={selecionarVisualizacao} salvar={salvarVisualizacao} excluir={excluirVisualizacao} modoLocal={modoLocal} temTarefas={temTarefas} contextoFiltros={{ equipes: equipesDisponiveis, pastas: pastasDoFiltro, tags: tagsDoFiltro, donos: donosDoFiltro }} filtro={visualizacaoAtiva ? filtros : undefined} mudarModoLocal={(novo) => {
+      const proximos = { ...modosLocais };
+      if (novo) proximos[chaveModoLocal] = novo;
+      else delete proximos[chaveModoLocal];
+      setModosLocais(proximos);
+      try { localStorage.setItem(`ecos:layout-local:${conta ?? ""}`, JSON.stringify(proximos)); } catch { /* sem armazenamento */ }
+    }} />;
   const cabecalhoFiltros = <>
-    <BarraFiltros estado={estadoFiltros} onChange={setEstadoFiltros} contexto={{ equipes: equipesDisponiveis, pastas: pastasDoFiltro, tags: tagsDoFiltro, donos: donosDoFiltro }} visiveis={itensVisiveis.length} total={itens.length} temTarefas={temTarefas} pesquisavel={pesquisavel} placeholderBusca={placeholderBusca} acaoDireita={acaoDireita} />
+    {abas}
+    {!contexto && filtros}
+    {itens.length === 0 && <p className="py-6 text-center text-sm text-text-muted">Nenhum item nesta lista por enquanto.</p>}
     {itens.length > 0 && itensVisiveis.length === 0 && <p className="py-8 text-center text-sm text-text-muted">{estadoFiltros.busca.trim() ? `Nada encontrado para “${estadoFiltros.busca.trim()}”.` : "Nenhum item corresponde aos filtros."}</p>}
   </>;
 
@@ -295,14 +368,33 @@ export function ListaDeItens({ itens: itensDoServidor, modo, chave, mostrarCriad
     }
   };
 
-  if (efetivo === "tabela") return <>{exibirFiltros && cabecalhoFiltros}{acoes}<TabelaItens itens={itensAnimados} chave={chave} mostrarCriada={mostrarCriada} mostrarMotivo={mostrarMotivo} ordem={ordemTabela} onOrdemChange={mudarOrdemTabela} selecionados={selecionados} onSelecionar={selecionar} saindo={saindo} entrando={entrando} /></>;
-  if (efetivo === "grade") return <>{exibirFiltros && cabecalhoFiltros}{acoes}<GradeItens itens={itensAnimados} selecionados={selecionados} onSelecionar={selecionar} saindo={saindo} entrando={entrando} /></>;
+  // Layouts de ordem linear montam só uma janela que cresce com a rolagem; os que agrupam ou desenham tudo
+  // (kanban, quadro, agrupada, matriz, calendário, gráfico) continuam recebendo todos os itens.
+  const emJanela = layout === "lista" || layout === "cards" || layout === "grade" || layout === "tabela";
+  const janela = useJanelaRender(emJanela ? itensVisiveis.length : 0, `${chaveDosFiltros}|${visualizacaoAtiva?.id ?? ""}|${layout}|${JSON.stringify(estadoFiltros)}`);
+  const recortar = <T,>(lista: T[]): T[] => (emJanela && lista.length > janela.limite ? lista.slice(0, janela.limite) : lista);
 
-  if (efetivo === "kanban") return <>{exibirFiltros && cabecalhoFiltros}{acoes}<KanbanItens itens={itensAnimados} selecionados={selecionados} onSelecionar={selecionar} saindo={saindo} entrando={entrando} /></>;
-  if (efetivo === "agrupada") return <>{exibirFiltros && cabecalhoFiltros}{acoes}<AgrupadaItens itens={itensAnimados} selecionados={selecionados} onSelecionar={selecionar} saindo={saindo} entrando={entrando} /></>;
-  if (efetivo === "matriz") return <>{exibirFiltros && cabecalhoFiltros}{acoes}<MatrizItens itens={itensAnimados} selecionados={selecionados} onSelecionar={selecionar} saindo={saindo} entrando={entrando} /></>;
+  if (contexto && !visualizacaoAtiva) return <>{abas}<p className="py-6 text-center text-sm text-text-muted">Crie uma visualização para exibir os itens aqui.</p></>;
+  const animarConteudo = (conteudo: React.ReactNode) => visualizacaoAtiva
+    ? <div key={`${visualizacaoAtiva.id}:${layout}`} className="ecos-fade-in">{conteudo}</div>
+    : conteudo;
+  /** Com `rolagemPropria` (desktop), cabeçalho e filtros ficam parados e só o corpo da visualização rola. */
+  const montar = (cabecalho: React.ReactNode, corpo: React.ReactNode) => rolagemPropria && desktop
+    ? <div className="flex min-h-0 flex-1 flex-col"><div className="shrink-0">{cabecalho}</div><div className="min-h-0 flex-1 overflow-y-auto pb-4 [scrollbar-gutter:stable]">{corpo}</div>{menuDoItem.elemento}</div>
+    : <>{cabecalho}{corpo}{menuDoItem.elemento}</>;
+  if (visualizacaoAtiva && layout !== "matriz") {
+    return montar(<>{cabecalhoFiltros}{acoes}</>, animarConteudo(<><LayoutVisualizacao visao={visualizacaoAtiva} modo={layout} itens={recortar(itensVisiveis)} desktop={desktop} selecionados={selecionados} selecionar={selecionar} envolver={envolver} menuItem={menuDoItem} pastaBase={pastaBase}
+      tabela={(itens) => <TabelaItens aoClicarDireito={aoClicarDireito} itens={itens} chave={`visao:${visualizacaoAtiva.id}`} campos={visualizacaoAtiva.campos} mostrarCriada={mostrarCriada} ordem={ordemTabela} onOrdemChange={mudarOrdemTabela} selecionados={selecionados} onSelecionar={selecionar} />} />{janela.sentinela}</>));
+  }
 
-  const lista = efetivo === "lista";
+  if (layout === "tabela") return montar(<>{exibirFiltros && cabecalhoFiltros}{acoes}</>, <><TabelaItens aoClicarDireito={aoClicarDireito} itens={recortar(itensAnimados)} chave={chave} mostrarCriada={mostrarCriada} mostrarMotivo={mostrarMotivo} ordem={ordemTabela} onOrdemChange={mudarOrdemTabela} selecionados={selecionados} onSelecionar={selecionar} saindo={saindo} entrando={entrando} />{janela.sentinela}</>);
+  if (layout === "grade" || layout === "board") return montar(<>{exibirFiltros && cabecalhoFiltros}{acoes}</>, <><GradeItens flexivel={layout === "board"} itens={layout === "board" ? itensAnimados : recortar(itensAnimados)} selecionados={selecionados} onSelecionar={selecionar} saindo={saindo} entrando={entrando} />{janela.sentinela}</>);
+
+  if (layout === "kanban") return montar(<>{exibirFiltros && cabecalhoFiltros}{acoes}</>, <><KanbanItens itens={itensAnimados} selecionados={selecionados} onSelecionar={selecionar} saindo={saindo} entrando={entrando} /></>);
+  if (layout === "agrupada") return montar(<>{exibirFiltros && cabecalhoFiltros}{acoes}</>, <><AgrupadaItens itens={itensAnimados} selecionados={selecionados} onSelecionar={selecionar} saindo={saindo} entrando={entrando} /></>);
+  if (layout === "matriz") return montar(<>{exibirFiltros && cabecalhoFiltros}{acoes}</>, animarConteudo(<MatrizItens itens={itensAnimados} selecionados={selecionados} onSelecionar={selecionar} saindo={saindo} entrando={entrando} />));
+
+  const lista = layout === "lista";
   const renderItem = (item: FeedItem) => {
     const chaveItem = chaveDo(item);
     const conteudo = item.tipo === "nota"
@@ -311,9 +403,11 @@ export function ListaDeItens({ itens: itensDoServidor, modo, chave, mostrarCriad
     return envolver(item, conteudo, saindo.has(chaveItem), entrando.has(chaveItem));
   };
   // Feed em cards: coluna estreita (leitura confortável em monitor largo) e agrupada por data.
-  const grupos = lista ? null : agruparPorData(itensAnimados, estadoFiltros.ordem);
-  return (
-    <div className={lista ? undefined : "mx-auto w-full max-w-[780px]"}>{exibirFiltros && cabecalhoFiltros}{acoes}<div className={lista ? "flex flex-col gap-2" : "flex flex-col gap-3"}>
+  const montados = recortar(itensAnimados);
+  const grupos = lista ? null : agruparPorData(montados, estadoFiltros.ordem);
+  return montar(
+    <>{exibirFiltros && cabecalhoFiltros}{acoes}</>,
+    <div className={lista ? undefined : "mx-auto w-full max-w-[780px]"}><div className={lista ? "flex flex-col gap-2" : "flex flex-col gap-3"}>
       {grupos
         ? grupos.map((grupo) => (
           <section key={grupo.rotulo} className="flex flex-col gap-3">
@@ -321,8 +415,8 @@ export function ListaDeItens({ itens: itensDoServidor, modo, chave, mostrarCriad
             {grupo.itens.map(renderItem)}
           </section>
         ))
-        : itensAnimados.map(renderItem)}
-    </div></div>
+        : montados.map(renderItem)}
+    </div>{janela.sentinela}</div>,
   );
 }
 

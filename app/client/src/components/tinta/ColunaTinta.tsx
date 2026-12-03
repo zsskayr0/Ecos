@@ -118,9 +118,8 @@ export function ColunaTinta({ largura, tracos, escrevendo, folhaPlana = false, p
   /** Ampliação da pinça sobre o ajuste (1 = ajustada à largura). */
   const [zoom, setZoom] = useState(1);
   const escala = ajuste * zoom;
-  const pinca = useRef<{ d0: number; z0: number } | null>(null);
-  /** Ponto da coluna que deve ficar sob o meio da pinça depois de aplicar o novo zoom. */
-  const ancora = useRef<{ cx: number; cy: number; mx: number; my: number } | null>(null);
+  /** Pinça em andamento: distância e zoom iniciais, zoom atual e o ponto da coluna que fica sob o meio dos dedos. */
+  const pinca = useRef<{ d0: number; z0: number; z: number; cx: number; cy: number } | null>(null);
   const [larguraFora, setLarguraFora] = useState(largura);
   const [alturaDentro, setAlturaDentro] = useState(0);
   const [fontesProntas, setFontesProntas] = useState(false);
@@ -189,7 +188,8 @@ export function ColunaTinta({ largura, tracos, escrevendo, folhaPlana = false, p
   const desenhar = useCallback(() => {
     quadro.current = 0;
     const c = tela.current, d = dentro.current;
-    if (!c || !d) return;
+    // Durante a pinça a escala muda direto no DOM (sem re-renderizar): redesenhar com a escala antiga só faria a tinta pular.
+    if (!c || !d || pinca.current) return;
     const { tracos: lista, escala: s, pincel: p, selecao: sel } = estado.current;
     const r = d.getBoundingClientRect();
     const altura = d.offsetHeight;
@@ -296,21 +296,42 @@ export function ColunaTinta({ largura, tracos, escrevendo, folhaPlana = false, p
       const g = gesto.current;
       if (g && !(g.tipo === "desenho" && g.caneta)) gesto.current = null;
       if (gesto.current) return;
-      pinca.current = { d0: dist(e.touches) || 1, z0: estado.current.zoom };
-      agendar();
+      const d = dentro.current;
+      if (!d) return;
+      // Ponto da coluna sob o meio dos dedos: é ele que acompanha os dedos durante toda a pinça.
+      const r = d.getBoundingClientRect(), s = estado.current.escala;
+      const mx = (e.touches[0].clientX + e.touches[1].clientX) / 2, my = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+      pinca.current = { d0: dist(e.touches) || 1, z0: estado.current.zoom, z: estado.current.zoom, cx: (mx - r.left) / s, cy: (my - r.top) / s };
     };
+    // O zoom da pinça é aplicado direto no DOM a cada movimento (sem passar pelo React: re-renderizar a nota inteira e redesenhar a tinta
+    // a cada quadro travava), e o estado só é gravado quando os dedos saem. A posição é recalculada a partir do ponto fixo da coluna,
+    // então a rolagem que o navegador ainda faça por conta própria é corrigida no movimento seguinte e a página não "anda".
     const mover = (e: TouchEvent) => {
       const p = pinca.current, d = dentro.current;
       if (!p || !d || e.touches.length !== 2) return;
       if (e.cancelable) e.preventDefault();
-      const { ajuste: a, escala: s } = estado.current;
+      const a = estado.current.ajuste;
       const z = Math.max(1, Math.min(ESCALA_MAXIMA / a, p.z0 * dist(e.touches) / p.d0));
+      p.z = z;
+      const s = a * z;
+      const w = f.clientWidth || largura;
+      d.style.transform = s !== 1 ? `scale(${s})` : "";
+      d.style.left = `${Math.max(0, (w - largura * s) / 2)}px`;
+      f.style.height = `${d.offsetHeight * s}px`;
+      f.style.overflowX = largura * s > w + 1 ? "auto" : "hidden";
       const mx = (e.touches[0].clientX + e.touches[1].clientX) / 2, my = (e.touches[0].clientY + e.touches[1].clientY) / 2;
       const r = d.getBoundingClientRect();
-      ancora.current = { cx: (mx - r.left) / s, cy: (my - r.top) / s, mx, my };
-      setZoom(z);
+      f.scrollLeft += r.left + p.cx * s - mx;
+      rolavel(f).scrollBy({ top: r.top + p.cy * s - my });
     };
-    const fim = (e: TouchEvent) => { if (e.touches.length < 2) pinca.current = null; };
+    const fim = (e: TouchEvent) => {
+      if (e.touches.length >= 2) return;
+      const p = pinca.current;
+      pinca.current = null;
+      if (!p) return;
+      // Grava o zoom final; o React escreve os mesmos valores que já estão no DOM e a tinta é redesenhada na escala nova.
+      if (p.z !== estado.current.zoom) setZoom(p.z); else agendar();
+    };
     f.addEventListener("touchstart", inicio, { passive: true });
     f.addEventListener("touchmove", mover, { passive: false });
     f.addEventListener("touchend", fim, { passive: true });
@@ -321,18 +342,7 @@ export function ColunaTinta({ largura, tracos, escrevendo, folhaPlana = false, p
       f.removeEventListener("touchend", fim);
       f.removeEventListener("touchcancel", fim);
     };
-  }, [agendar]);
-
-  // Depois do novo zoom, rola para o ponto sob a pinça continuar sob os dedos.
-  useLayoutEffect(() => {
-    const a = ancora.current, f = fora.current, d = dentro.current;
-    ancora.current = null;
-    if (!a || !f || !d) return;
-    const r = d.getBoundingClientRect();
-    f.scrollLeft += r.left + a.cx * escala - a.mx;
-    rolavel(f).scrollBy({ top: r.top + a.cy * escala - a.my });
-    agendar();
-  }, [escala, agendar]);
+  }, [agendar, largura]);
 
   const ponto = (e: PointerEvent): PontoTinta => {
     const r = dentro.current!.getBoundingClientRect();
@@ -528,7 +538,7 @@ export function ColunaTinta({ largura, tracos, escrevendo, folhaPlana = false, p
   const esquerda = Math.max(0, (larguraFora - largura * escala) / 2);
   const margem = esquerda / escala;
   return (
-    <div ref={fora} className="relative w-full min-w-0 overflow-y-hidden" style={{ ...(escrevendo || folhaPlana ? { background: "var(--ecos-folha, transparent)" } : {}), height: alturaDentro * escala || undefined, overflowX: largura * escala > larguraFora + 1 ? "auto" : "hidden", touchAction: "pan-x pan-y" }} data-coluna-tinta>
+    <div ref={fora} className="relative w-full min-w-0 overflow-y-hidden" style={{ ...(escrevendo || folhaPlana ? { background: "var(--ecos-folha, transparent)" } : {}), height: alturaDentro * escala || undefined, overflowX: largura * escala > larguraFora + 1 ? "auto" : "hidden", touchAction: "pan-x pan-y", overflowAnchor: "none" }} data-coluna-tinta>
       {(escrevendo || folhaPlana) && estiloFolha !== "lisa" && (() => { const { deslocamentoY, ...desenho } = desenhoFolha(estiloFolha, escala, linhaPx); return <div aria-hidden className="pointer-events-none absolute inset-0" style={{ ...desenho, backgroundPosition: `${esquerda}px ${deslocamentoY}` }} />; })()}
       <div ref={dentro} className="absolute top-0" style={{ width: largura, minHeight: alturaMinima, left: esquerda, transform: escala !== 1 ? `scale(${escala})` : undefined, transformOrigin: "top left" }}>
         {children}

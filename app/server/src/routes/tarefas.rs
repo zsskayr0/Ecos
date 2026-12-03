@@ -46,12 +46,20 @@ pub struct SubtarefaPayload {
     pub titulo: String,
     #[serde(default)]
     pub concluida: bool,
+    #[serde(default)]
+    pub bloco: Option<String>,
+}
+
+/// Nome de bloco aceito: sem espaços nas pontas, até 60 caracteres, sem quebra de linha; vazio = bloco padrão.
+fn bloco_normalizado(bloco: Option<String>) -> Option<String> {
+    let b = bloco?.trim().to_string();
+    (!b.is_empty() && b.chars().count() <= 60 && !b.contains(['\n', '\r'])).then_some(b)
 }
 
 fn subtarefas_de_payload(payload: Vec<SubtarefaPayload>) -> Vec<Subtarefa> {
     payload
         .into_iter()
-        .map(|s| Subtarefa { id: s.id.unwrap_or_else(new_id), titulo: s.titulo, concluida: s.concluida })
+        .map(|s| Subtarefa { id: s.id.unwrap_or_else(new_id), titulo: s.titulo, concluida: s.concluida, bloco: bloco_normalizado(s.bloco) })
         .collect()
 }
 
@@ -209,12 +217,45 @@ pub async fn listar_blocos(State(state): State<AppState>, Extension(usuario): Ex
     Ok(Json(blocos))
 }
 
+/// Texto corrido do começo do corpo (sem marcadores de bloco, títulos, imagens nem sintaxe de link), até 200 caracteres.
+fn descricao_curta(corpo: &str) -> String {
+    let mut texto = String::new();
+    let mut cerca = false;
+    for linha in corpo.lines() {
+        let l = linha.trim();
+        if l.starts_with("```") { cerca = !cerca; continue; }
+        if cerca || l.is_empty() || l.starts_with(":::") || l.starts_with("![") || l.starts_with('#') { continue; }
+        let l = l.trim_start_matches(['-', '*', '>', ' ']).trim_start_matches("[ ]").trim_start_matches("[x]").trim();
+        if l.is_empty() { continue; }
+        if !texto.is_empty() { texto.push(' '); }
+        texto.push_str(l);
+        if texto.chars().count() >= 200 { break; }
+    }
+    texto.chars().take(200).collect()
+}
+
+pub(crate) fn resumo_do_cartao(subtarefas: &[Subtarefa], corpo: &str) -> serde_json::Value {
+    let anexos = corpo.matches("](src/Media/").count() + corpo.matches("](_anexos/").count() + corpo.matches("](<src/Media/").count() + corpo.matches("](<_anexos/").count();
+    serde_json::json!({
+        "descricao": descricao_curta(corpo),
+        "subtarefas_total": subtarefas.len(),
+        "subtarefas_feitas": subtarefas.iter().filter(|s| s.concluida).count(),
+        "anexos_total": anexos,
+        "links_total": ecos_core::links_externos::extrair(corpo).len(),
+    })
+}
+
 pub async fn listar(State(state): State<AppState>, Extension(usuario): Extension<UsuarioAutenticado>, Query(q): Query<ListarQuery>) -> AppResult<Json<Pagina<serde_json::Value>>> {
     // Tarefa em pasta trancada e fechada: some da lista — ou, se a pessoa pediu nas configurações, aparece mascarada
     // ("Tarefa privada", sem título, tags nem caminho) para o dia continuar completo na Agenda e no Hoje.
     let mascarar = crate::routes::seguro::mostrar_tarefas_trancadas(&state, &usuario.0).await?;
     let visivel = if mascarar { crate::espacos::visivel_sql("t", &usuario.0) } else { crate::espacos::visivel_item_sql("t", &usuario.0) };
     let coluna_trancada = if mascarar { crate::espacos::trancada_fechada_sql("t", &usuario.0) } else { "0".to_string() };
+    // Conexões internas (wikilinks nos dois sentidos) só com itens que a pessoa enxerga — o mesmo que o painel de Conexões mostra.
+    let (vis_n, vis_t2) = (crate::espacos::visivel_item_sql("n", &usuario.0), crate::espacos::visivel_item_sql("t2", &usuario.0));
+    let coluna_conexoes = format!(
+        "((SELECT COUNT(*) FROM link_item l JOIN nota n ON l.destino_tipo = 'nota' AND n.id = l.destino_id WHERE l.origem_tipo = 'tarefa' AND l.origem_id = t.id AND {vis_n})          + (SELECT COUNT(*) FROM link_item l JOIN tarefa t2 ON l.destino_tipo = 'tarefa' AND t2.id = l.destino_id WHERE l.origem_tipo = 'tarefa' AND l.origem_id = t.id AND {vis_t2})          + (SELECT COUNT(*) FROM link_item l JOIN nota n ON l.origem_tipo = 'nota' AND n.id = l.origem_id WHERE l.destino_tipo = 'tarefa' AND l.destino_id = t.id AND {vis_n})          + (SELECT COUNT(*) FROM link_item l JOIN tarefa t2 ON l.origem_tipo = 'tarefa' AND t2.id = l.origem_id WHERE l.destino_tipo = 'tarefa' AND l.destino_id = t.id AND {vis_t2}))"
+    );
     let limite = limite_efetivo(q.limit);
     let cursor = q.cursor.as_deref().and_then(decodificar);
     let tz_mod = modificador_tz(q.tz);
@@ -226,7 +267,7 @@ pub async fn listar(State(state): State<AppState>, Extension(usuario): Extension
                 "SELECT t.id, t.caminho_arquivo, t.titulo, t.status, t.scheduled_at, t.duration_min, t.due_date, t.espaco, \
                  t.criado_em, t.prioridade, t.criado_por, u.nome_usuario, COALESCE(t.atualizado_em, t.criado_em), t.pasta_id, \
                  (SELECT json_group_array(tag) FROM tarefa_tag WHERE tarefa_id = t.id), t.concluida_em, t.serie_id, t.ocorrencia_data, \
-                 {coluna_trancada} \
+                 {coluna_trancada}, {coluna_conexoes}, t.resumo_cartao \
                  FROM tarefa t LEFT JOIN usuario u ON u.id = t.criado_por",
             );
             let mut condicoes = vec![visivel.clone()];
@@ -281,7 +322,8 @@ pub async fn listar(State(state): State<AppState>, Extension(usuario): Extension
             let linhas = stmt
                 .query_map(refs.as_slice(), |r| {
                     let privada = r.get::<_, bool>(18)?;
-                    Ok(serde_json::json!({
+                    let resumo = if privada { None } else { r.get::<_, Option<String>>(20)? };
+                    let mut item = serde_json::json!({
                         "id": r.get::<_, String>(0)?,
                         "privada": privada,
                         "caminho_arquivo": if privada { String::new() } else { r.get::<_, String>(1)? },
@@ -301,7 +343,15 @@ pub async fn listar(State(state): State<AppState>, Extension(usuario): Extension
                         "concluida_em": r.get::<_, Option<String>>(15)?,
                         "serie_id": if privada { None } else { r.get::<_, Option<String>>(16)? },
                         "ocorrencia_data": r.get::<_, Option<String>>(17)?,
-                    }))
+                        "conexoes_total": if privada { 0 } else { r.get::<_, i64>(19)? },
+                    });
+                    // Resumo do cartão vindo do índice; sem ele (índice anterior à coluna), lido do arquivo logo abaixo.
+                    match resumo.as_deref().and_then(|j| serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(j).ok()) {
+                        Some(campos) => { if let Some(o) = item.as_object_mut() { o.extend(campos); } }
+                        None if !privada => { item["resumo_pendente"] = serde_json::Value::Bool(true); }
+                        None => {}
+                    }
+                    Ok(item)
                 })?
                 .collect::<Result<Vec<_>, _>>()?;
             Ok(linhas)
@@ -309,7 +359,24 @@ pub async fn listar(State(state): State<AppState>, Extension(usuario): Extension
         .await?;
 
     let tem_mais = linhas.len() as i64 > limite;
-    let items: Vec<serde_json::Value> = if tem_mais { linhas[..limite as usize].to_vec() } else { linhas };
+    let mut items: Vec<serde_json::Value> = if tem_mais { linhas[..limite as usize].to_vec() } else { linhas };
+    // Resumo do cartão (descrição curta, subtarefas, anexos, links): vem do índice (`tarefa.resumo_cartao`). Só as
+    // tarefas ainda sem ele (índice de antes da coluna, até o próximo reindex) abrem o arquivo — antes eram todas.
+    let raiz = state.config.notes_root.clone();
+    items = tokio::task::spawn_blocking(move || {
+        for item in items.iter_mut() {
+            let pendente = item.as_object_mut().and_then(|o| o.remove("resumo_pendente")).is_some();
+            if !pendente { continue; }
+            let Some(caminho) = item["caminho_arquivo"].as_str().filter(|c| !c.is_empty()) else { continue };
+            let Ok(bruto) = std::fs::read_to_string(raiz.join(caminho)) else { continue };
+            let Ok(doc) = frontmatter::parse::<TarefaFrontMatter>(&bruto) else { continue };
+            let resumo = resumo_do_cartao(&doc.front_matter.subtarefas, &doc.body);
+            if let Some(obj) = item.as_object_mut() { obj.extend(resumo.as_object().cloned().unwrap_or_default()); }
+        }
+        items
+    })
+    .await
+    .map_err(|e| AppError::from(anyhow::anyhow!(e)))?;
     let next_cursor = if tem_mais {
         items.last().and_then(|v| Some(codificar(v["criado_em"].as_str()?, v["id"].as_str()?)))
     } else {
@@ -546,7 +613,7 @@ fn mudou_molde(antes: &TarefaFrontMatter, corpo_antes: &str, fm: &TarefaFrontMat
         || antes.prioridade != fm.prioridade
         || antes.tags != fm.tags
         || corpo_antes != corpo
-        || antes.subtarefas.iter().map(|s| &s.titulo).ne(fm.subtarefas.iter().map(|s| &s.titulo))
+        || antes.subtarefas.iter().map(|s| (&s.titulo, &s.bloco)).ne(fm.subtarefas.iter().map(|s| (&s.titulo, &s.bloco)))
 }
 
 /// Título que o índice já guarda para a tarefa (uma leitura pontual).

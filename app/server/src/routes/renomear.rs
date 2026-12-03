@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
+use crate::db::reindex_incremental::{reindexar_itens, Mudanca as MudancaDisco};
 use crate::error::{AppError, AppResult, CampoInvalido};
 use crate::espacos::{fisica, visivel_item_sql};
 use crate::middleware::auth_guard::UsuarioAutenticado;
@@ -351,7 +352,9 @@ async fn aplicar(state: AppState, usuario: UsuarioAutenticado, tipo: TipoItem, i
     if preparados.is_empty() {
         let _ = std::fs::remove_dir_all(&dir); // sem arquivos reescritos, o desfazer do título é o PATCH comum
     }
-    crate::db::reindex::reindexar_tudo(&state.db, &state.config.notes_root).await?;
+    // O item renomeado já foi reindexado pela própria rota; faltam os arquivos cujos links foram reescritos.
+    let reescritos: Vec<MudancaDisco> = plano.mudancas.iter().map(|m| MudancaDisco::Escrito(m.caminho.clone())).collect();
+    reindexar_itens(&state.db, &state.config.notes_root, &reescritos).await?;
 
     let mut resposta = resumo(&plano);
     resposta["id"] = json!(plano.alvo_id);
@@ -400,7 +403,8 @@ pub async fn desfazer(State(state): State<AppState>, Extension(usuario): Extensi
         }
     }
     renomear_item(&state, &usuario, tipo, &lido.id, &lido.de, None).await?;
-    crate::db::reindex::reindexar_tudo(&state.db, &state.config.notes_root).await?;
+    let restaurados_lista: Vec<MudancaDisco> = lido.arquivos.iter().map(|a| MudancaDisco::Escrito(a.caminho.clone())).collect();
+    reindexar_itens(&state.db, &state.config.notes_root, &restaurados_lista).await?;
     let _ = std::fs::remove_dir_all(&dir);
     Ok(Json(json!({ "id": lido.id, "titulo": lido.de, "restaurados": restaurados, "nao_restaurados": nao_restaurados })))
 }

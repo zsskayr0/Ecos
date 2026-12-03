@@ -1,14 +1,15 @@
 import { SkeletonItens } from "@/components/common/SkeletonTelas";
+import { CaminhoDaPasta } from "@/components/common/CaminhoDaPasta";
 import { useContext, useEffect, useRef, useState } from "react";
+import { useIsDesktop } from "@/lib/use-viewport";
 import { useNavigate, useParams } from "react-router-dom";
 import { ChevronLeft, Folder, AlertTriangle, MoreHorizontal } from "lucide-react";
 import { EditarPasta } from "@/components/views/EditarPasta";
 import { usePastaAtual } from "@/lib/use-pasta-atual";
 import { ListaDeItens } from "@/components/views/ListaDeItens";
 import { PastasGrade } from "@/components/views/PastasGrade";
-import { ViewModeToggle, useModoVisualizacao } from "@/components/common/ViewModeToggle";
-import { EmptyState } from "@/components/common/EmptyState";
-import { tarefas as tarefasApi, pastas as pastasApi, type TarefaResumo } from "@/lib/api";
+import { useModoVisualizacao } from "@/components/common/ViewModeToggle";
+import { listarTodasAsPaginas, tarefas as tarefasApi, pastas as pastasApi, type TarefaResumo } from "@/lib/api";
 import { tarefaResumoParaView } from "@/lib/adapters";
 import { useMinhasEquipes } from "@/lib/use-minhas-equipes";
 import { useAuth } from "@/lib/auth-context";
@@ -20,6 +21,7 @@ import { caminhoPastaNaRota } from "@/lib/pasta-contexto";
 import { mensagemDeErro } from "@/lib/erros";
 /** Inside a Tarefa folder — same shape as `FolderScreen` (Notas, section 3.2), reusing the Feed's own `TaskCard`. */
 export function TaskFolderScreen() {
+  const desktop = useIsDesktop();
   const { "*": caminho = "" } = useParams();
   const nomeExibicao = caminho.split("/").pop() ?? caminho;
   const definirTituloJanela = useContext(TituloJanelaContext);
@@ -27,7 +29,7 @@ export function TaskFolderScreen() {
   const { equipes } = useMinhasEquipes();
   const { perfil } = useAuth();
   const { versao } = useRefreshBus();
-  const [modo, setModo] = useModoVisualizacao("tarefas");
+  const [modo] = useModoVisualizacao("tarefas");
 
   const [subpastas, setSubpastas] = useState<{ caminho: string; nome: string; contagem_itens: number }[]>([]);
   const [itens, setItens] = useState<TarefaResumo[] | null>(null);
@@ -47,11 +49,11 @@ export function TaskFolderScreen() {
   const caminhoOriginalNoPainel = caminho;
   useEffect(() => {
     let vivo = true;
-    Promise.all([pastasApi.listar({ tipo: "tarefa", pasta_pai: caminho, espaco }), tarefasApi.listar({ pasta: caminho, espaco, limit: 100 })])
+    Promise.all([pastasApi.listar({ tipo: "tarefa", pasta_pai: caminho, espaco }), listarTodasAsPaginas((cursor) => tarefasApi.listar({ espaco, cursor, limit: 100 }), () => vivo)])
       .then(([p, t]) => {
         if (!vivo) return;
         setSubpastas(p.subpastas);
-        setItens(t.items);
+        setItens(t);
       })
       .catch((e) => {
         if (!vivo) return;
@@ -64,7 +66,8 @@ export function TaskFolderScreen() {
   }, [caminho, versao, espaco]);
 
   return (
-    <div className="px-4 pt-1">
+    <div className={`px-4 pt-1 ${desktop ? "flex h-full min-h-0 flex-col" : ""}`}>
+      <CaminhoDaPasta modulo="tarefas" caminho={caminho} />
       <div className="mb-4 flex items-center justify-between">
         <h1 className="group flex items-center gap-2 font-display text-2xl text-text-primary">
           <button type="button" onClick={() => navigate(-1)} aria-label="Voltar para tarefas" className="-ml-1 rounded-lg p-1 text-text-muted transition-colors hover:bg-surface-2 hover:text-text-primary"><ChevronLeft size={21} /></button>
@@ -94,13 +97,11 @@ export function TaskFolderScreen() {
           />
       </div>
 
-      <div>
+      <div className={desktop ? "flex min-h-0 flex-1 flex-col" : undefined}>
         {itens === null ? (
           <SkeletonItens modo={modo} tipo="tarefa" semFeedNoDesktop rotulo="Carregando…" />
-        ) : itens.length === 0 ? (
-          <EmptyState icon={Folder} title="Pasta vazia por enquanto." subtitle="Toque no + pra criar a primeira tarefa aqui." />
         ) : (
-          <ListaDeItens chave="tarefas" tipoPastas="tarefa" mostrarCriada pesquisavel placeholderBusca={`Pesquisar em ${nomeExibicao}…`} chaveFiltros={`tarefas:${caminho}`} modo={modo} semFeedNoDesktop acaoDireita={<ViewModeToggle modo={modo} onMudar={setModo} tarefas />} itens={itens.map((t) => tarefaResumoParaView(t, equipes, perfil))} />
+          <ListaDeItens rolagemPropria abasEditaveis conta={perfil?.id} chave="tarefas" tipoPastas="tarefa" mostrarCriada pesquisavel placeholderBusca={`Pesquisar em ${nomeExibicao}…`} pastaBase={caminho} chaveFiltros={`tarefas:${caminho}`} modo={modo} semFeedNoDesktop itens={itens.map((t) => tarefaResumoParaView(t, equipes, perfil))} />
         )}
       </div>
     </div>

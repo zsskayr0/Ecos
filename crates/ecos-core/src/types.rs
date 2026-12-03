@@ -75,6 +75,35 @@ impl Default for NotaModo {
     }
 }
 
+/// Lista do front-matter que aceita a chave sem valor (`tags:` vira `null` no YAML) como lista vazia. Sem isso a nota
+/// inteira era rejeitada e sumia do app; é comum em arquivos que vêm de outros editores.
+fn lista_ou_nula<'de, D, T>(d: D) -> Result<Vec<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de>,
+{
+    Ok(<Option<Vec<T>> as serde::Deserialize>::deserialize(d)?.unwrap_or_default())
+}
+
+/// Como `lista_ou_nula`, e um texto solto (`tags: projeto`) vale como lista de um item.
+fn textos_ou_nulo<'de, D>(d: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(serde::Deserialize)]
+    #[serde(untagged)]
+    enum Valor {
+        Lista(Vec<Option<String>>),
+        Um(String),
+    }
+    Ok(match <Option<Valor> as serde::Deserialize>::deserialize(d)? {
+        None => Vec::new(),
+        Some(Valor::Lista(v)) => v.into_iter().flatten().filter(|t| !t.trim().is_empty()).collect(),
+        Some(Valor::Um(t)) if t.trim().is_empty() => Vec::new(),
+        Some(Valor::Um(t)) => vec![t],
+    })
+}
+
 /// Front-matter YAML da Nota (front-matter da seção 1.3) — é isto que
 /// `frontmatter::parse` deserializa a partir do bloco `---` do `.md`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -88,7 +117,7 @@ pub struct NotaFrontMatter {
     pub modo: NotaModo,
     pub criado_em: DateTime<Utc>,
     pub atualizado_em: DateTime<Utc>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "textos_ou_nulo")]
     pub tags: Vec<String>,
     /// caminho relativo da pasta pai sob `Notas/`; `None` = raiz.
     #[serde(default)]
@@ -107,7 +136,7 @@ pub struct NotaFrontMatter {
     pub criado_por: Option<String>,
     /// Nomes alternativos. O Ecos mantém o título aqui, porque o arquivo se chama `note-<Título>.md`/`task-<Título>.md`
     /// e editores de Markdown resolvem `[[Título]]` pelo nome do arquivo ou por alias.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, deserialize_with = "textos_ou_nulo", skip_serializing_if = "Vec::is_empty")]
     pub aliases: Vec<String>,
     /// Nota guardada: segue no disco e na busca; o explorador a separa na aba Arquivadas.
     /// Só vai ao arquivo quando `true`, para não sujar o front-matter das notas comuns.
@@ -215,11 +244,11 @@ pub struct TarefaFrontMatter {
     pub duration_min: Option<i64>,
     #[serde(default)]
     pub due_date: Option<NaiveDate>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "textos_ou_nulo")]
     pub tags: Vec<String>,
     #[serde(default)]
     pub prioridade: TarefaPrioridade,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lista_ou_nula")]
     pub subtarefas: Vec<Subtarefa>,
     pub espaco: Espaco,
     #[serde(default)]
@@ -230,7 +259,7 @@ pub struct TarefaFrontMatter {
     pub atualizado_em: Option<DateTime<Utc>>,
     /// Tempo alocado no calendário (`planejado`) e tempo trabalhado (`real`). Mora no `.md` porque o índice SQLite é
     /// descartável — reconstruído a cada alteração — e um bloco guardado só nele sumiria na edição seguinte.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, deserialize_with = "lista_ou_nula", skip_serializing_if = "Vec::is_empty")]
     pub tempo: Vec<TempoRegistrado>,
     /// Quando a Tarefa foi concluída. Só existe com `status: concluida`; reabrir apaga. Ausente em concluídas antigas — o índice cai pro `atualizado_em`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -250,7 +279,7 @@ pub struct TarefaFrontMatter {
     pub adiamentos: u32,
     /// Nomes alternativos. O Ecos mantém o título aqui, porque o arquivo se chama `note-<Título>.md`/`task-<Título>.md`
     /// e editores de Markdown resolvem `[[Título]]` pelo nome do arquivo ou por alias.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, deserialize_with = "textos_ou_nulo", skip_serializing_if = "Vec::is_empty")]
     pub aliases: Vec<String>,
     /// Chaves que o Ecos não conhece (propriedades de outros editores, plugins…): voltam ao arquivo intactas a cada regravação.
     #[serde(flatten)]
@@ -911,15 +940,15 @@ pub struct EventoFrontMatter {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rrule: Option<String>,
     /// Outras linhas de `recurrence` do Google (EXDATE, RDATE, EXRULE): guardadas para expandir certo.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, deserialize_with = "textos_ou_nulo", skip_serializing_if = "Vec::is_empty")]
     pub recorrencia_extra: Vec<String>,
     /// Ocorrências da série que diferem do padrão (remarcadas, editadas ou canceladas).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, deserialize_with = "lista_ou_nula", skip_serializing_if = "Vec::is_empty")]
     pub excecoes: Vec<Excecao>,
     /// Vínculos só do Ecos (nunca vão ao Google).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, deserialize_with = "textos_ou_nulo", skip_serializing_if = "Vec::is_empty")]
     pub tarefas: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, deserialize_with = "textos_ou_nulo", skip_serializing_if = "Vec::is_empty")]
     pub notas: Vec<String>,
     #[serde(default, skip_serializing_if = "GoogleRef::esta_vazio")]
     pub google: GoogleRef,

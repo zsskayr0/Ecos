@@ -42,6 +42,14 @@ interface Props {
   acaoDireita?: ReactNode;
   /** Controles de filtro para o popup de Arquivos, onde busca e ordenação têm controles próprios. */
   noExplorador?: boolean;
+  emMenu?: boolean;
+  salvarNaVisualizacao?: () => void;
+  /** Só os chips de filtro e de ordem, em linha (usado dentro da tela de edição da Visão). */
+  soChips?: boolean;
+  /** Esconde o filtro por pasta (a tela de edição da Visão tem o escopo de pastas próprio). */
+  semPastas?: boolean;
+  /** Filtros salvos na Visão: o que for mexido na lista é temporário e "Limpar seleção" volta a eles. */
+  base?: EstadoFiltros;
 }
 
 const chip = (ativo: boolean) =>
@@ -71,8 +79,9 @@ const Seta = ({ aberto, lateral }: { aberto: boolean; lateral?: boolean }) => (
 );
 
 /** Filtrar por status, prioridade e equipe, e ordenar — chips que abrem menus do próprio app. */
-export function BarraFiltros({ estado, onChange, contexto, visiveis, total, temTarefas, pesquisavel = false, placeholderBusca, acaoDireita, noExplorador = false }: Props) {
-  const padrao = estadoInicial(temTarefas);
+export function BarraFiltros({ estado, onChange, contexto, visiveis, total, temTarefas, pesquisavel = false, placeholderBusca, acaoDireita, noExplorador = false, emMenu = false, salvarNaVisualizacao, soChips = false, semPastas = false, base }: Props) {
+  const [ancoraMenu, setAncoraMenu] = useState<CSSProperties>();
+  const padrao = emMenu || soChips ? ESTADO_VAZIO : estadoInicial(temTarefas);
   const equipes: OpcaoMenu<string>[] = [
     { valor: "todas", rotulo: "Todas as equipes", icone: Users }, { valor: "pessoal", rotulo: "Pessoal", cor: TOM.violeta, icone: User },
     ...contexto.equipes.map((e) => ({ valor: `equipe:${e.id}`, rotulo: e.nome, cor: corDaEquipe(e.id), icone: Users })),
@@ -126,11 +135,13 @@ export function BarraFiltros({ estado, onChange, contexto, visiveis, total, temT
           classeGatilho={chip(estado.donos.length > 0)} corAtiva={estado.donos.length ? TOM.ciano : null}
           gatilho={({ aberto }) => <><User size={14} /><span className="max-w-[10rem] truncate">{estado.donos.length ? rotuloDonos : "Proprietário"}</span><Seta aberto={aberto} lateral={noExplorador} /></>} />
       )}
+      {!semPastas && (
       <MenuMultiplo fixo lateral={noExplorador} arvore={!noExplorador} ariaLabel="Filtrar por pasta" valores={estado.pastas} opcoes={opcoesPasta} onChange={escolherPastas}
         todas={{ rotulo: noExplorador ? "Padrão" : "Todas as pastas", icone: ListChecks }}
         pesquisavel placeholderBusca="Pesquisar pastas…"
         classeGatilho={chip(estado.pastas.length > 0)} corAtiva={estado.pastas.length ? TOM.aco : null}
         gatilho={({ aberto }) => <><FolderOpen size={14} /><span className="max-w-[10rem] truncate">{estado.pastas.length ? rotuloPastas : "Pasta"}</span><Seta aberto={aberto} lateral={noExplorador} /></>} />
+      )}
       {(noExplorador || contexto.tags.length > 0) && (
         <MenuMultiplo fixo lateral={noExplorador} ariaLabel="Filtrar por tags" valores={estado.tags} opcoes={opcoesTag} onChange={(tags) => set({ tags })}
           todas={{ rotulo: "Todas as tags", icone: Tags }}
@@ -158,6 +169,11 @@ export function BarraFiltros({ estado, onChange, contexto, visiveis, total, temT
     ...estado.tags.map((t) => ({ chave: `tag:${t}`, rotulo: `#${t}`, limpar: () => set({ tags: estado.tags.filter((x) => x !== t) }) })),
   ];
   const nFiltros = ativos.length;
+  const temAlteracaoNoMenu = nFiltros > 0 || !!estado.busca || estado.ordem !== "relevancia";
+
+  if (soChips) return <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filtros da visão">{chipsFiltro}{ordenar}</div>;
+
+  const temporario = !!base && JSON.stringify(estado) !== JSON.stringify(base);
 
   if (noExplorador) {
     return (
@@ -172,6 +188,34 @@ export function BarraFiltros({ estado, onChange, contexto, visiveis, total, temT
         </div>
       </>
     );
+  }
+
+  if (emMenu) {
+    return <>
+      {temporario && <button type="button" onClick={() => onChange(base!)} className="shrink-0 rounded-md px-1.5 py-1 text-xs text-text-muted transition-colors hover:bg-surface-2 hover:text-text-primary">Limpar seleção</button>}
+      <button type="button" aria-label="Filtros" aria-haspopup="dialog" aria-expanded={painelAberto} title="Filtros" className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-text-muted hover:bg-surface-2 hover:text-text-primary" onClick={(e) => {
+        const caixa = e.currentTarget.getBoundingClientRect();
+        const largura = Math.min(380, window.innerWidth - 24);
+        setAncoraMenu({ top: Math.min(caixa.bottom + 4, Math.max(12, window.innerHeight - 340)), left: Math.max(12, Math.min(caixa.right - largura, window.innerWidth - largura - 12)), width: largura });
+        setPainelAberto(true);
+      }}><ListFilter size={16} />{temAlteracaoNoMenu && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-steel-400" />}</button>
+      {painelAberto && <Dialog rotulo="Filtros" onFechar={() => setPainelAberto(false)} style={mobile ? areaVisivel : undefined} className={mobile ? "fixed inset-0 z-50 flex items-end bg-black/50" : "fixed inset-0 z-50"}>
+        <div style={mobile ? undefined : ancoraMenu} className={`flex max-h-[85dvh] flex-col border border-border bg-surface-1 shadow-nav ${mobile ? "w-full rounded-t-2xl pb-[env(safe-area-inset-bottom)]" : "absolute max-h-[min(70dvh,20rem)] rounded-xl"}`}>
+          <header className="flex items-center justify-between px-4 py-2"><h2 className="text-sm font-semibold text-text-primary">Filtros</h2><button type="button" aria-label="Fechar filtros" onClick={() => setPainelAberto(false)} className="rounded-lg p-2 text-text-muted hover:bg-surface-2"><X size={16} /></button></header>
+          <div className="flex flex-wrap gap-2 overflow-y-auto px-4 pb-3">
+            {pesquisavel && <label className="flex w-full items-center gap-2 rounded-lg border border-border px-2"><Search size={14} className="text-text-muted" /><input type="search" aria-label="Pesquisar" placeholder={placeholderBusca ?? "Pesquisar…"} value={estado.busca} onChange={(e) => set({ busca: e.target.value })} className="h-9 min-w-0 flex-1 bg-transparent text-sm text-text-primary" /></label>}
+            {chipsFiltro}{ordenar}
+          </div>
+          <footer className="flex flex-wrap items-center gap-2 border-t border-border px-4 py-2 text-xs">
+            <span aria-live="polite" className="mr-auto text-text-muted">{visiveis} de {total}</span>
+            {base
+              ? <button type="button" disabled={!temporario} onClick={() => onChange(base)} className="rounded-md px-2 py-2 text-text-secondary hover:bg-surface-2 disabled:opacity-40">Limpar seleção</button>
+              : <button type="button" disabled={!temAlteracaoNoMenu} onClick={() => onChange({ ...ESTADO_VAZIO })} className="rounded-md px-2 py-2 text-text-secondary hover:bg-surface-2 disabled:opacity-40">Limpar</button>}
+            {salvarNaVisualizacao && <button type="button" onClick={() => { salvarNaVisualizacao(); setPainelAberto(false); }} className="rounded-md bg-steel-500 px-2 py-2 font-medium text-white">Salvar na visão</button>}
+          </footer>
+        </div>
+      </Dialog>}
+    </>;
   }
 
   if (mobile) {

@@ -12,7 +12,8 @@ function numerar(view: EditorView): DecorationSet {
   const titulos = extrairTitulos(doc.toString());
   if (!titulos.length) return Decoration.none;
   const numeros = numerarTitulos(titulos);
-  return Decoration.set(titulos.map((t, i) => Decoration.line({ attributes: { "data-num": numeros[i] } }).range(doc.line(t.linha).from)));
+  // Título que já traz número no texto fica sem marca (sem número automático por cima).
+  return Decoration.set(titulos.flatMap((t, i) => (numeros[i] ? [Decoration.line({ attributes: { "data-num": numeros[i] } }).range(doc.line(t.linha).from)] : [])));
 }
 
 const numeracaoTitulos = ViewPlugin.fromClass(class {

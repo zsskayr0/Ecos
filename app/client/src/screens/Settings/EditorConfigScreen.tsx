@@ -83,6 +83,11 @@ export function EditorConfigScreen() {
             <Segmentado valor={prefs.notaMargem} opcoes={MARGENS} onChange={(notaMargem) => alterar({ notaMargem })} label="Margens da página" />
           </Linha>
         )}
+        {prefs.notaPapel !== "desligado" && (
+          <Linha Icone={ALargeSmall} titulo="Letra inicial elevada" descricao="A primeira letra da nota aparece maior e sobe acima da primeira linha, como num livro. Só vale quando a nota começa com texto comum, sem título, lista nem negrito. Nada é escrito na nota.">
+            <Toggle checked={prefs.notaLetraInicial} onChange={(notaLetraInicial) => alterar({ notaLetraInicial })} label="Letra inicial elevada" />
+          </Linha>
+        )}
       </Secao>
 
       <Secao titulo="Modo Focus">

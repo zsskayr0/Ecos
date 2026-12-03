@@ -387,7 +387,8 @@ export function TimelineScreen({ embutida }: { embutida?: TimelineEmbutida } = {
                   className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${diaEmHorarios === dia ? "bg-steel-700 text-on-steel" : "text-text-muted hover:bg-surface-2 hover:text-text-primary"}`}><Clock size={15} /></button>}
                 </span> : undefined}>
                 {diaEmHorarios === dia && temHorarios(dia) && <li data-horarios-dia={dia} className="mb-2 flex h-[30rem] min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-surface-1">{horarios!.render(dia)}</li>}
-                {itens.length === 0 && <li className="ecos-timeline-item py-2 text-sm text-text-muted">Nada programado neste dia.</li>}
+                {/* Ao lado do mês, dia vazio fica só com o cabeçalho: repetir "Nada programado" em cada dia enchia a coluna. */}
+                {itens.length === 0 && !embutida && <li className="ecos-timeline-item py-2 text-sm text-text-muted">Nada programado neste dia.</li>}
                 {itens.map((item, i) => <Fragment key={item.chave}>
                   {ehHoje && i === posAgora && <MarcadorAgora agora={agora} trilho={porLinha} />}
                   <LinhaItem item={item} indice={i} ramo={ramos[i]} acoes={acoes} />

@@ -20,6 +20,9 @@ import {
   tagsDoItem,
 } from "./util";
 
+/** `duration_min` que o servidor grava quando a tarefa é criada sem duração. */
+const DURACAO_PADRAO_SERVIDOR = 5;
+
 interface Coluna {
   id: string;
   titulo: string;
@@ -42,10 +45,11 @@ interface Contexto {
   itens: FeedItem[];
   mostrarCriada: boolean;
   mostrarMotivo: boolean;
+  campos?: string[];
 }
 
 /** As colunas que fazem sentido para o que está na lista: só notas não mostram Prioridade, só tarefas não mostram Tipo, e sem dado nenhum a coluna some. */
-function montarColunas({ temNota, temTarefa, itens, mostrarCriada, mostrarMotivo }: Contexto): Coluna[] {
+function montarColunas({ temNota, temTarefa, itens, mostrarCriada, mostrarMotivo, campos }: Contexto): Coluna[] {
   const colunas: Coluna[] = [
     {
       id: "titulo",
@@ -119,7 +123,9 @@ function montarColunas({ temNota, temTarefa, itens, mostrarCriada, mostrarMotivo
         titulo: "Duração",
         largura: 92,
         ordenar: (a, b) => cmpNumero(ehTarefa(a) ? a.durationMin : 0, ehTarefa(b) ? b.durationMin : 0),
-        celula: (item) => (ehTarefa(item) && item.durationMin > 0 ? <span className="text-text-secondary">{formatDuracao(item.durationMin)}</span> : VAZIO),
+        // Sem horário marcado, os 5 min que o servidor grava em toda tarefa nova são só o padrão, não uma estimativa:
+        // mostrá-los enchia a coluna de "5min" iguais.
+        celula: (item) => (ehTarefa(item) && item.durationMin > 0 && (item.scheduledAt || item.durationMin !== DURACAO_PADRAO_SERVIDOR) ? <span className="text-text-secondary">{formatDuracao(item.durationMin)}</span> : VAZIO),
       },
     );
   }
@@ -159,7 +165,7 @@ function montarColunas({ temNota, temTarefa, itens, mostrarCriada, mostrarMotivo
     },
   );
 
-  if (itens.some((i) => tagsDoItem(i).length)) {
+  if (campos?.includes("tags") || itens.some((i) => tagsDoItem(i).length)) {
     colunas.push({
       id: "tags",
       titulo: "Tags",
@@ -196,7 +202,7 @@ function montarColunas({ temNota, temTarefa, itens, mostrarCriada, mostrarMotivo
     });
   }
 
-  if (itens.some((i) => i.atualizadoEm)) {
+  if (campos?.includes("editada") || itens.some((i) => i.atualizadoEm)) {
     colunas.push({
       id: "editada",
       titulo: "Editada",
@@ -219,7 +225,7 @@ function montarColunas({ temNota, temTarefa, itens, mostrarCriada, mostrarMotivo
     });
   }
 
-  if (mostrarCriada && itens.some((i) => i.criadoEm)) {
+  if (campos?.includes("criada") || (mostrarCriada && itens.some((i) => i.criadoEm))) {
     colunas.push({
       id: "criada",
       titulo: "Criada",
@@ -262,7 +268,7 @@ function lerLarguras(chave: string): Record<string, number> {
  * cabeçalho ordena, arrastar a borda do cabeçalho redimensiona (a largura fica
  * guardada por tela) e clicar numa linha abre o item.
  */
-export function TabelaItens({ itens, chave, mostrarCriada = false, mostrarMotivo = false, ordem, onOrdemChange, selecionados = new Set(), onSelecionar, saindo = new Set(), entrando = new Set() }: { itens: FeedItem[]; chave: string; mostrarCriada?: boolean; mostrarMotivo?: boolean; ordem: { id: string; dir: 1 | -1 } | null; onOrdemChange: (ordem: { id: string; dir: 1 | -1 } | null) => void; selecionados?: Set<string>; onSelecionar?: (event: MouseEvent, item: FeedItem, ordem: FeedItem[]) => boolean; saindo?: Set<string>; entrando?: Set<string> }) {
+export function TabelaItens({ itens, chave, mostrarCriada = false, mostrarMotivo = false, campos, ordem, onOrdemChange, selecionados = new Set(), onSelecionar, aoClicarDireito, saindo = new Set(), entrando = new Set() }: { aoClicarDireito?: (event: MouseEvent, item: FeedItem) => void; itens: FeedItem[]; chave: string; mostrarCriada?: boolean; mostrarMotivo?: boolean; campos?: string[]; ordem: { id: string; dir: 1 | -1 } | null; onOrdemChange: (ordem: { id: string; dir: 1 | -1 } | null) => void; selecionados?: Set<string>; onSelecionar?: (event: MouseEvent, item: FeedItem, ordem: FeedItem[]) => boolean; saindo?: Set<string>; entrando?: Set<string> }) {
   const abrir = useAbrirDocumento();
   const [larguras, setLarguras] = useState<Record<string, number>>(() => lerLarguras(chave));
   const arraste = useRef<{ id: string; x: number; largura: number } | null>(null);
@@ -272,7 +278,15 @@ export function TabelaItens({ itens, chave, mostrarCriada = false, mostrarMotivo
 
   const temNota = itens.some(ehNota);
   const temTarefa = itens.some(ehTarefa);
-  const colunas = useMemo(() => montarColunas({ temNota, temTarefa, itens, mostrarCriada, mostrarMotivo }), [temNota, temTarefa, itens, mostrarCriada, mostrarMotivo]);
+  const colunas = useMemo(() => {
+    const disponiveis = montarColunas({ temNota, temTarefa, itens, mostrarCriada, mostrarMotivo, campos });
+    if (!campos) return disponiveis;
+    const porId = new Map(disponiveis.map((coluna) => [coluna.id, coluna]));
+    return ["titulo", ...new Set(campos)].flatMap((id) => {
+      const coluna = porId.get(id);
+      return coluna ? [coluna] : [];
+    });
+  }, [temNota, temTarefa, itens, mostrarCriada, mostrarMotivo, campos]);
   const larguraDe = (c: Coluna) => larguras[c.id] ?? c.largura;
 
   const linhas = useMemo(() => {
@@ -433,13 +447,14 @@ export function TabelaItens({ itens, chave, mostrarCriada = false, mostrarMotivo
               role="row"
               tabIndex={0}
               onClick={(e) => { if (!onSelecionar?.(e, item, linhas)) abrir(caminhoDoItem(item), e); }}
+              onContextMenu={aoClicarDireito ? (e) => aoClicarDireito(e, item) : undefined}
               onKeyDown={(e) => aoTeclarNaLinha(e, item)}
               className={`group grid min-h-[40px] cursor-pointer border-b border-border text-[13px] last:border-b-0 ${estaArquivado(item) ? `${CLASSE_ITEM_ARQUIVADO} ` : ""}hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:outline-none ${saindo.has(`${item.tipo}:${item.id}`) ? "ecos-item-sai pointer-events-none" : entrando.has(`${item.tipo}:${item.id}`) ? "ecos-item-entra" : ""} ${selecionados.has(`${item.tipo}:${item.id}`) ? "bg-steel-700/25" : ""}`}
               style={{ gridTemplateColumns: modelo }}
             >
               {colunas.map((coluna) => (
                 <div key={coluna.id} role="cell" className="flex min-w-0 items-center px-3 py-1.5">
-                  {coluna.id === "titulo" && onSelecionar && <input data-ecos-selection-control type="checkbox" checked={selecionados.has(`${item.tipo}:${item.id}`)} readOnly aria-label={`Selecionar ${item.titulo || "item"}`} title="Selecionar — Shift seleciona um intervalo" className="mr-2 h-4 w-4 shrink-0 cursor-pointer appearance-none rounded border-2 border-text-muted bg-surface-1 transition-all checked:border-steel-400 checked:bg-steel-500 checked:after:block checked:after:pl-[2px] checked:after:text-[11px] checked:after:leading-[11px] checked:after:text-white checked:after:content-['✓'] focus-visible:outline focus-visible:outline-2 focus-visible:outline-steel-400 md:pointer-events-none md:opacity-0 md:group-hover:pointer-events-auto md:group-hover:opacity-100 md:group-focus-within:pointer-events-auto md:group-focus-within:opacity-100" />}
+                  {coluna.id === "titulo" && onSelecionar && <input data-ecos-selection-control type="checkbox" checked={selecionados.has(`${item.tipo}:${item.id}`)} readOnly aria-label={`Selecionar ${item.titulo || "item"}`} className="mr-2 h-4 w-4 shrink-0 cursor-pointer appearance-none rounded border-2 border-text-muted bg-surface-1 transition-all checked:border-steel-400 checked:bg-steel-500 checked:after:block checked:after:pl-[2px] checked:after:text-[11px] checked:after:leading-[11px] checked:after:text-white checked:after:content-['✓'] focus-visible:outline focus-visible:outline-2 focus-visible:outline-steel-400 md:pointer-events-none md:opacity-0 md:group-hover:pointer-events-auto md:group-hover:opacity-100 md:group-focus-within:pointer-events-auto md:group-focus-within:opacity-100" />}
                   {coluna.celula(item)}
                 </div>
               ))}

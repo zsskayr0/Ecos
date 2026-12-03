@@ -30,6 +30,36 @@ export function tabParaCorpo(e: KeyboardEvent<HTMLElement>) {
 }
 
 /**
+ * Título de uma linha lógica que quebra na tela em vez de cortar (o `<input>` cortava "Evergarden: Auditoria técnica,
+ * direção d" sem reticências). Enter não cria linha; quebras coladas viram espaço. Cresce com o texto e com a largura.
+ */
+export function TituloQuebravel({ value, onChange, onBlur, placeholder, ariaLabel, className }: { value: string; onChange: (v: string) => void; onBlur?: () => void; placeholder: string; ariaLabel: string; className: string }) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ajustar = () => { el.style.height = "auto"; el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`; };
+    ajustar();
+    const obs = typeof ResizeObserver !== "undefined" ? new ResizeObserver(ajustar) : null;
+    obs?.observe(el);
+    return () => obs?.disconnect();
+  }, [value]);
+  return (
+    <textarea
+      ref={ref}
+      rows={1}
+      value={value}
+      onChange={(e) => onChange(e.target.value.replace(/\r?\n/g, " "))}
+      onBlur={onBlur}
+      onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) e.preventDefault(); else tabParaCorpo(e); }}
+      placeholder={placeholder}
+      aria-label={ariaLabel}
+      className={`${className} block resize-none overflow-hidden`}
+    />
+  );
+}
+
+/**
  * O título fica compacto no desktop, mas no mobile é naturalmente mais
  * longo. Começa com espaço para duas linhas e cresce somente até a terceira
  * para não deslocar o restante do editor de forma inesperada.
