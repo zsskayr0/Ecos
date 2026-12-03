@@ -9,9 +9,10 @@ import { createPortal } from "react-dom";
 import { useNavigate, useParams } from "react-router-dom";
 import { BotaoCopiarCaminho } from "@/components/common/BotaoCopiarCaminho";
 import { removerEspacosEmBranco } from "@/lib/limpar-espacos";
-import { AlertTriangle, Archive, ArchiveRestore, CheckCircle2, Eraser, Copy, FileX, PanelRightClose, PanelRightOpen, Trash2, FileDown, PanelRight, X, ListTree } from "lucide-react";
+import { AlertTriangle, Archive, ArchiveRestore, CheckCircle2, Eraser, Copy, FileX, PanelRightClose, PanelRightOpen, Trash2, FileDown, X, ListTree } from "lucide-react";
 import { alternarSumarioLateral, reiniciarSumarioLateral, useSumarioLateralAberto } from "@/components/editor/sumario-lateral-estado";
-import { AcoesFocusContext, AcoesEsquerdaFocusContext, AcoesJanelaContext, ModoFocusDocumentoContext, PainelFocusControleContext, PainelFocusTarefaContext } from "@/lib/documento-popup";
+import { DocumentoEmAba } from "@/desktop/AbaTarefa";
+import { AcoesFocusContext, AcoesEsquerdaFocusContext, ModoFocusDocumentoContext, PainelFocusControleContext, PainelFocusTarefaContext } from "@/lib/documento-popup";
 import { ApiError, lixeira, notas, type AtualizarNotaPayload } from "@/lib/api";
 import { guardarRascunhoNota, lerRascunhoNota, removerRascunhoNota, type RascunhoNota } from "@/lib/offline-store";
 import { cabeNoKeepalive, lerConflito, quedaSuspeita, type NotaNoServidor } from "@/lib/nota-sincronia";
@@ -27,7 +28,6 @@ import { descriptionTags } from "@/lib/task-fields";
 import { useRefreshBus } from "@/lib/refresh-bus";
 import { AttachmentsField } from "@/components/editor/AttachmentsField";
 import { CorpoEditor } from "@/components/editor/CorpoEditor";
-import { ContadorTexto } from "@/components/editor/ContadorTexto";
 import { lerPreferenciasAplicativo } from "@/lib/preferencias-aplicativo";
 import { NoteOrganizer } from "@/components/editor/NoteOrganizer";
 import { Conexoes } from "@/components/common/Conexoes";
@@ -92,25 +92,28 @@ function montarPayload(atual: CamposNota, base: CamposNota, baseVersao: number |
 }
 
 const CAMPO_TITULO_FOCUS = "ecos-input min-w-0 flex-1 !rounded-none !border-0 !bg-transparent !shadow-none !px-0 !py-0 font-display !text-[2rem] font-semibold leading-tight text-text-primary placeholder:text-text-muted focus-visible:!outline-none";
-const CAMPO_TITULO = "ecos-input min-w-0 flex-1 !rounded-lg border border-border !py-3 !text-xl text-text-primary focus-visible:!outline focus-visible:!outline-2 focus-visible:!outline-steel-400";
 
 /**
- * Nota no desktop, no mesmo padrão da Tarefa: título, pasta e tags à mão,
- * anexos, e o editor — sem botão de salvar (as alterações sincronizam sozinhas
- * logo após uma pausa na digitação e ao fechar).
+ * Nota no desktop: só existe no modo Focus. Na janela flutuante e na aba a moldura Focus já vem de fora; em qualquer
+ * outro lugar a nota monta a própria (a mesma da aba), para nunca cair num modo sem o painel de opções.
  */
 export function NoteEditorDesktop() {
+  const modoFocus = useContext(ModoFocusDocumentoContext);
+  if (!modoFocus) return <DocumentoEmAba><EditorNotaFocus /></DocumentoEmAba>;
+  return <EditorNotaFocus />;
+}
+
+/** Título, editor e o painel "Detalhes" do Focus; sem botão de salvar (sincroniza sozinho após uma pausa e ao fechar). */
+function EditorNotaFocus() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { notificar: notificarApp, versao } = useRefreshBus();
   /** O aviso mais recente veio deste editor (salvamento a cada pausa na digitação): não há o que conferir na própria nota. */
   const avisoProprio = useRef(false);
   const notificar = useCallback(() => { avisoProprio.current = true; notificarApp(); }, [notificarApp]);
-  const modoFocus = useContext(ModoFocusDocumentoContext);
   const painelFocus = useContext(PainelFocusControleContext);
   const montagemPainel = useContext(PainelFocusTarefaContext);
   const acoesFocus = useContext(AcoesFocusContext);
-  const acoesJanela = useContext(AcoesJanelaContext);
   const acoesEsquerdaFocus = useContext(AcoesEsquerdaFocusContext);
   // Depois de "Remover espaços em branco": uma borracha balança um instante no cabeçalho (no lugar de um aviso).
   const [borracha, setBorracha] = useState(false);
@@ -143,18 +146,17 @@ export function NoteEditorDesktop() {
   const editouRef = useRef(false);
   const [historicoAberto, setHistoricoAberto] = useState(false);
   const [escrevendo, setEscrevendo] = useState(false);
-  const [detalhesAbertos, setDetalhesAbertos] = useState(false);
   useEffect(() => { valorRef.current = valor; }, [valor]);
   useEffect(() => { salvoRef.current = salvo; }, [salvo]);
   const sumarioAberto = useSumarioLateralAberto();
   // Cada nota/tarefa aberta começa com o sumário como pede a preferência (oculto por padrão).
   useEffect(() => { reiniciarSumarioLateral(); }, [id]);
-  const painelLateral = modoFocus && !!montagemPainel;
+  const painelLateral = !!montagemPainel;
   // Clique numa chamada `[^n]`/`[@x]` no editor: abre o menu lateral onde as notas ficam.
   const painelAbertoRef = useRef(painelFocus.aberto);
   painelAbertoRef.current = painelFocus.aberto;
   useEffect(() => {
-    const abrir = () => { if (painelLateral) { if (!painelAbertoRef.current) painelFocus.alternar(); } else setDetalhesAbertos(true); };
+    const abrir = () => { if (painelLateral && !painelAbertoRef.current) painelFocus.alternar(); };
     window.addEventListener(EVENTO_IR_NOTA, abrir);
     return () => window.removeEventListener(EVENTO_IR_NOTA, abrir);
   }, [painelLateral, painelFocus]);
@@ -466,32 +468,31 @@ export function NoteEditorDesktop() {
   const noTexto = descriptionTags(valor.corpo);
   const estado = conflito ? "Conflito: escolha uma versão" : quedaPendente ? "Aguardando confirmação" : erro ? "Erro ao sincronizar" : salvando ? "Salvando…" : sujo ? "Alterações pendentes" : "Salvo";
 
-  const aoMudarEscrita = (v: boolean) => { setEscrevendo(v); if (!v) setDetalhesAbertos(false); };
-  const noPainel = modoFocus && !!montagemPainel;
+  const aoMudarEscrita = setEscrevendo;
+  const noPainel = !!montagemPainel;
   const exportarPdfDaNota = () => { if (id) void exportarDocumentosEmPdf([{ tipo: "nota", id }]).catch((e) => avisar(mensagemDeErro(e, "Não foi possível exportar o PDF."), "erro")); };
   const opcoesNota = (classeBotao: string) => <OpcoesNota notaId={id} criadoEm={nota.criado_em} atualizadoEm={nota.atualizado_em} estado={enviandoAnexo ? "Enviando anexo…" : estado} erro={!!erro} revisada={!!nota.ultima_revisao_em} onRevisar={marcarRevisado} onExportarPdf={exportarPdfDaNota} onHistorico={() => setHistoricoAberto(true)} classeBotao={classeBotao} menu
     semRodape={noPainel}
-    acoes={modoFocus ? (fechar) => <>
+    acoes={(fechar) => <>
       <BotaoCopiarCaminho variante="linha" tipo="nota" espaco={valor.espaco} pasta={valor.pasta} titulo={valor.titulo} />
       <button type="button" onClick={() => { fechar(); void duplicar(); }} className="ecos-menu-item flex min-h-[44px] w-full items-center gap-2 rounded-xl border border-border px-3 text-sm text-text-secondary transition-colors hover:bg-surface-2 hover:text-text-primary disabled:opacity-40"><Copy size={16} className="ecos-menu-icone" />Duplicar nota</button>
       <button type="button" onClick={() => { fechar(); void alternarArquivada(); }} className="ecos-menu-item flex min-h-[44px] w-full items-center gap-2 rounded-xl border border-border px-3 text-sm text-text-secondary transition-colors hover:bg-surface-2 hover:text-text-primary disabled:opacity-40">{nota?.arquivada ? <ArchiveRestore size={16} className="ecos-menu-icone" /> : <Archive size={16} className="ecos-menu-icone" />}{nota?.arquivada ? "Desarquivar nota" : "Arquivar nota"}</button>
       <button type="button" onClick={() => { fechar(); const limpo = removerEspacosEmBranco(valor.corpo); if (limpo !== valor.corpo) { mudar({ corpo: limpo }); setBorracha(true); window.setTimeout(() => setBorracha(false), 1400); } }} className="ecos-menu-item flex min-h-[44px] w-full items-center gap-2 rounded-xl border border-border px-3 text-sm text-text-secondary transition-colors hover:bg-surface-2 hover:text-text-primary disabled:opacity-40"><Eraser size={16} className="ecos-menu-icone" />Remover espaços em branco</button>
       <button type="button" onClick={() => { fechar(); setConfirmandoDelete(true); }} className="ecos-menu-item flex min-h-[44px] w-full items-center gap-2 rounded-xl border border-error/40 px-3 text-sm text-error transition-colors hover:bg-error/10 disabled:opacity-40"><Trash2 size={16} className="ecos-menu-icone" />Apagar nota</button>
-    </> : undefined}
+    </>}
     anexos={noPainel ? undefined : <AttachmentsField tipo="nota" espaco={valor.espaco} itemId={id} corpo={valor.corpo} onCorpoChange={(corpo) => mudar({ corpo })} onBusyChange={setEnviandoAnexo} compact />} />;
   const rotuloSumario = sumarioAberto ? "Fechar sumário" : "Abrir sumário";
   const rotuloPainel = painelFocus.aberto ? "Recolher painel lateral" : "Expandir painel lateral";
   return (
     <div className="ecos-detail-page min-w-0" style={{ "--ecos-editor-sticky-top": "0px" } as React.CSSProperties}>
-      {!modoFocus && acoesJanela && createPortal(<BotaoCopiarCaminho variante="pequeno" tipo="nota" espaco={valor.espaco} pasta={valor.pasta} titulo={valor.titulo} />, acoesJanela)}
-      {modoFocus && acoesEsquerdaFocus && createPortal(
+      {acoesEsquerdaFocus && createPortal(
         <>
           <span title={valor.pasta ? `Pasta: ${valor.pasta}` : "Sem pasta"} className="max-w-[28rem] truncate text-xs text-text-muted">{valor.pasta ? valor.pasta.split("/").filter(Boolean).join(" › ") : "Sem pasta"}</span>
           {borracha && <Eraser size={16} role="img" aria-label="Espaços em branco removidos" className="ecos-borracha ml-2 shrink-0 text-text-secondary" />}
         </>,
         acoesEsquerdaFocus,
       )}
-      {modoFocus && acoesFocus && createPortal(
+      {acoesFocus && createPortal(
         <>
           <span aria-live="polite" title={estado} className={`mr-1 max-w-40 truncate text-xs ${erro || conflito ? "text-error" : "text-text-secondary"}`}>{enviandoAnexo ? "Enviando anexo…" : estado}</span>
           {opcoesNota("flex h-7 w-7 items-center justify-center rounded-md text-text-muted transition-colors hover:bg-surface-3 hover:text-text-primary")}
@@ -526,7 +527,7 @@ export function NoteEditorDesktop() {
         </aside>,
         montagemPainel!,
       )}
-      <div className={acoesJanela ? "ecos-detail-content !pt-3" : "ecos-detail-content"}>
+      <div className="ecos-detail-content">
         {erro && <div role="alert" className="mb-5 flex items-start gap-2 rounded-xl border border-error/40 bg-error/10 p-3 text-sm text-error"><AlertTriangle size={17} className="mt-0.5 shrink-0" />{erro}</div>}
         {semRascunhoLocal && <div role="status" className="mb-5 flex items-start gap-2 rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm text-text-primary"><AlertTriangle size={17} className="mt-0.5 shrink-0 text-warning" />Não foi possível guardar o rascunho neste aparelho. Evite fechar a nota antes de aparecer “Salvo”.</div>}
         {conflito && <ConflitoNota servidor={conflito} meuTitulo={valor.titulo} meuCorpo={valor.corpo} ocupado={salvando} onManterMeu={manterMeu} onUsarServidor={usarServidor} />}
@@ -536,36 +537,16 @@ export function NoteEditorDesktop() {
         {id && <HistoricoNota notaId={id} aberto={historicoAberto} onFechar={() => setHistoricoAberto(false)} onRestaurada={aoRestaurarVersao} />}
 
         <div ref={raizNota} className="flex min-w-0 flex-col gap-4">
-          <div className={`flex min-w-0 items-center gap-3 ${modoFocus ? "border-b border-border pb-2" : ""}`}>
-            <TituloQuebravel ariaLabel="Título da nota" value={valor.titulo} onChange={(titulo) => mudar({ titulo })} onBlur={() => void sincronizar()} placeholder="Título da nota" className={modoFocus ? CAMPO_TITULO_FOCUS : CAMPO_TITULO} />
-            {!modoFocus && !acoesJanela && <BotaoCopiarCaminho variante="icone" tipo="nota" espaco={valor.espaco} pasta={valor.pasta} titulo={valor.titulo} />}
-            {!modoFocus && escrevendo && !noPainel && <button type="button" onClick={() => setDetalhesAbertos((v) => !v)} aria-pressed={detalhesAbertos} aria-label="Detalhes da nota" title="Detalhes: pasta, tags, equipe e conexões" className="flex min-h-[52px] min-w-[52px] shrink-0 items-center justify-center rounded-xl border border-border text-text-secondary transition-colors hover:bg-surface-2 hover:text-text-primary aria-pressed:bg-surface-2"><PanelRight size={17} /></button>}
-            {!modoFocus && <button type="button" onClick={() => alternarSumarioLateral()} aria-pressed={sumarioAberto} aria-label={rotuloSumario} title={rotuloSumario} className="flex min-h-[52px] min-w-[52px] shrink-0 items-center justify-center rounded-xl border border-border text-text-secondary transition-colors hover:bg-surface-2 hover:text-text-primary aria-pressed:bg-surface-2"><ListTree size={17} /></button>}
-            {!modoFocus && opcoesNota("flex min-h-[52px] min-w-[52px] shrink-0 items-center justify-center rounded-xl border border-border text-text-secondary transition-colors hover:bg-surface-2 hover:text-text-primary")}
-            {!modoFocus && <button type="button" onClick={() => void duplicar()} aria-label="Duplicar nota" title="Duplicar nota" className="flex min-h-[52px] min-w-[52px] shrink-0 items-center justify-center rounded-xl border border-border text-text-secondary transition-colors hover:bg-surface-2 hover:text-text-primary disabled:opacity-40"><Copy size={17} /></button>}
-            {!modoFocus && <button type="button" onClick={() => void alternarArquivada()} aria-pressed={!!nota?.arquivada} aria-label={nota?.arquivada ? "Desarquivar nota" : "Arquivar nota"} title={nota?.arquivada ? "Desarquivar nota" : "Arquivar nota"} className="flex min-h-[52px] min-w-[52px] shrink-0 items-center justify-center rounded-xl border border-border text-text-secondary transition-colors hover:bg-surface-2 hover:text-text-primary disabled:opacity-40">{nota?.arquivada ? <ArchiveRestore size={17} /> : <Archive size={17} />}</button>}
-            {!modoFocus && <button type="button" onClick={() => setConfirmandoDelete(true)} aria-label="Apagar nota" title="Apagar nota" className="flex min-h-[52px] min-w-[52px] shrink-0 items-center justify-center rounded-xl border border-error text-error transition-colors hover:bg-error hover:text-on-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-error disabled:opacity-40"><Trash2 size={18} /></button>}
+          <div className="flex min-w-0 items-center gap-3 border-b border-border pb-2">
+            <TituloQuebravel ariaLabel="Título da nota" value={valor.titulo} onChange={(titulo) => mudar({ titulo })} onBlur={() => void sincronizar()} placeholder="Título da nota" className={CAMPO_TITULO_FOCUS} />
           </div>
 
           {!noPainel && !escrevendo && <div className="flex min-w-0 flex-col gap-4"><NoteOrganizer espaco={valor.espaco} pasta={valor.pasta} onPasta={(pasta) => mudar({ pasta })} tags={valor.tags} tagsNoTexto={noTexto} onTags={(tags) => mudar({ tags })} />
             <EquipeSelector espaco={valor.espaco} onChange={(espaco) => mudar({ espaco, pasta: null })} /></div>}
 
-          <CorpoEditor tipo="nota" itemId={id} espaco={valor.espaco} corpo={valor.corpo} onCorpoChange={(corpo) => mudar({ corpo })} rows={modoFocus ? 18 : 14} layout="document" semBorda={modoFocus} placeholder="Escreva sua nota… Use #tags e [[links]] para conectar ideias." initialPreview={!lerPreferenciasAplicativo().notaAbreEditando} tintaNotaId={id} aoMudarEscrita={aoMudarEscrita} />
+          <CorpoEditor tipo="nota" itemId={id} espaco={valor.espaco} corpo={valor.corpo} onCorpoChange={(corpo) => mudar({ corpo })} rows={18} layout="document" semBorda placeholder="Escreva sua nota… Use #tags e [[links]] para conectar ideias." initialPreview={!lerPreferenciasAplicativo().notaAbreEditando} tintaNotaId={id} aoMudarEscrita={aoMudarEscrita} />
 
           {!escrevendo && <Conexoes tipo="nota" id={id} versao={nota.atualizado_em} />}
-          {escrevendo && detalhesAbertos && !noPainel && id && (
-            <aside aria-label="Detalhes da nota" className="fixed bottom-0 right-0 top-9 z-40 flex w-[min(22rem,100%)] flex-col gap-5 overflow-y-auto border-l border-border bg-surface-1 p-4 shadow-2xl">
-              <div className="flex items-center justify-between">
-                <h2 className="font-display text-base font-semibold text-text-primary">Detalhes</h2>
-                <button type="button" onClick={() => setDetalhesAbertos(false)} aria-label="Fechar detalhes" className="flex h-9 w-9 items-center justify-center rounded-lg text-text-secondary hover:bg-surface-3 hover:text-text-primary"><X size={16} /></button>
-              </div>
-              <NoteOrganizer espaco={valor.espaco} pasta={valor.pasta} onPasta={(pasta) => mudar({ pasta })} tags={valor.tags} tagsNoTexto={noTexto} onTags={(tags) => mudar({ tags })} />
-              <EquipeSelector espaco={valor.espaco} onChange={(espaco) => mudar({ espaco, pasta: null })} />
-              <NotasLaterais corpo={valor.corpo} />
-              <ContadorTexto texto={valor.corpo} paginas />
-              <Conexoes tipo="nota" id={id} versao={nota.atualizado_em} />
-            </aside>
-          )}
         </div>
       </div>
     </div>

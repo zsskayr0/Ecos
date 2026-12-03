@@ -95,3 +95,15 @@ describe("Nota (desktop) — versão-base e conflito", () => {
     expect(atualizar).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("Nota (desktop) — só existe no modo Focus", () => {
+  it("fora de uma moldura Focus monta a própria: opções no cabeçalho e painel Detalhes, sem os botões do modo antigo", async () => {
+    abrir();
+    await screen.findByLabelText("Título da nota");
+    expect(await screen.findByRole("button", { name: "Opções da nota" })).toBeTruthy();
+    expect(await screen.findByRole("complementary", { name: "Opções da nota" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Apagar nota" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Duplicar nota" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Detalhes da nota" })).toBeNull();
+  });
+});

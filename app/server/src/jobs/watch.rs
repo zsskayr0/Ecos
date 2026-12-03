@@ -18,30 +18,118 @@ type Assinatura = std::collections::HashMap<std::path::PathBuf, (u64, std::time:
 /// O `notify` recebeu um evento de escrita externa de verdade (Linux nativo): a varredura periódica não é necessária.
 static NOTIFY_FUNCIONA: AtomicBool = AtomicBool::new(false);
 
+/// Arquivo da árvore que não é nota nem tarefa (o que o Canvas mostra como cartão de arquivo).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ArquivoSolto {
+    /// Caminho relativo à pasta do espaço, com `/` (`Pasta/foto.png`, `Pasta/_anexos/<id>/doc.pdf`).
+    pub rel: String,
+    pub tamanho: u64,
+    pub modificado: std::time::SystemTime,
+}
+
+type MapaSoltos = std::collections::HashMap<std::path::PathBuf, Vec<ArquivoSolto>>;
+
+/// Arquivos soltos de cada espaço (pasta do espaço → arquivos), montados pela varredura periódica. `None` antes da
+/// primeira varredura e depois que o `notify` assume (a varredura para e a lista envelheceria).
+static ARQUIVOS_SOLTOS: std::sync::RwLock<Option<std::sync::Arc<MapaSoltos>>> = std::sync::RwLock::new(None);
+
+fn publicar_soltos(mapa: Option<MapaSoltos>) {
+    if let Ok(mut g) = ARQUIVOS_SOLTOS.write() {
+        *g = mapa.map(std::sync::Arc::new);
+    }
+}
+
+/// Arquivos soltos do espaço segundo a última varredura do vigia, sem tocar no disco. `None`: o vigia não tem a lista
+/// (boot ainda varrendo, ou o `notify` desligou a varredura); quem pede varre por conta própria.
+pub fn arquivos_soltos(dir_espaco: &std::path::Path) -> Option<Vec<ArquivoSolto>> {
+    let guarda = ARQUIVOS_SOLTOS.read().ok()?;
+    let mapa = guarda.as_ref()?;
+    Some(mapa.get(dir_espaco).cloned().unwrap_or_default())
+}
+
+/// Arquivo que o Canvas mostra (as mesmas regras de `grafico::varrer`): nada interno (`.algo`, `.ecos-tmp`) e, dentro
+/// de `_anexos/`, só `_anexos/<id>/<arquivo>`. `partes` são os componentes do caminho relativo ao espaço.
+fn e_solto(partes: &[String]) -> bool {
+    let Some(nome) = partes.last() else { return false };
+    if nome.starts_with('.') || nome.ends_with(".ecos-tmp") || nome.to_ascii_lowercase().ends_with(".md") {
+        return false;
+    }
+    let pastas = &partes[..partes.len() - 1];
+    match pastas.iter().position(|p| p == "_anexos") {
+        // `_anexos` direto numa pasta normal, com um nível (o id do dono) até o arquivo.
+        Some(i) => i + 2 == partes.len() - 1 && pastas[..i].iter().all(|p| !p.starts_with('.')),
+        None => pastas.iter().all(|p| !p.starts_with('.')),
+    }
+}
+
+/// Para os testes: a lista de arquivos soltos que uma varredura completa monta.
+#[cfg(test)]
+pub(crate) fn soltos_para_teste(raiz: &std::path::Path) -> MapaSoltos {
+    varrer_arvore(raiz, None, true).soltos
+}
+
+/// O que uma varredura produz: a assinatura (decide o reindex), o mtime de cada pasta e os arquivos soltos.
+#[derive(Default)]
+struct Varredura {
+    assinatura: Assinatura,
+    pastas: std::collections::HashMap<std::path::PathBuf, std::time::SystemTime>,
+    soltos: MapaSoltos,
+    /// Tamanho e data de cada arquivo solto pelo caminho absoluto, para a próxima varredura não reler.
+    metas: std::collections::HashMap<std::path::PathBuf, (u64, std::time::SystemTime)>,
+}
+
+/// De quanto em quanto tempo o tamanho dos arquivos soltos é relido mesmo com a pasta igual (um arquivo trocado no
+/// lugar não muda o mtime da pasta).
+const RELER_SOLTOS: Duration = Duration::from_secs(600);
+
 /// Só o que muda o índice entra na assinatura: `.md`, `.pdf` e as pastas (pasta vazia criada ou apagada por fora).
-/// Mídia (`.ecos_app/Media`, o `src/` legado) e `_anexos/` ficam de fora: antes cada imagem custava um `stat` pelo
+/// Mídia (`.ecos_app/Media`, o `src/` legado) e `_anexos/` ficam fora dela: antes cada imagem custava um `stat` pelo
 /// disco das notas a cada 5 s.
-fn assinatura(raiz: &std::path::Path) -> Assinatura {
-    let mut out = Assinatura::new();
+///
+/// Na mesma passada sai a lista de arquivos soltos do Canvas. O tamanho e a data deles só são lidos do disco para
+/// arquivo novo ou de pasta que mudou; o resto vem da varredura anterior. Com `reler`, tudo é lido de novo.
+fn varrer_arvore(raiz: &std::path::Path, anterior: Option<&Varredura>, reler: bool) -> Varredura {
+    let mut out = Varredura::default();
+    let ler = |e: &walkdir::DirEntry| e.metadata().ok().map(|m| (if m.is_dir() { 0 } else { m.len() }, m.modified().unwrap_or(std::time::UNIX_EPOCH)));
     for (_, dir) in crate::espacos::listar(raiz) {
-        let fora = [dir.join("src"), dir.join(crate::espacos::APP_DIR).join("Media")];
-        let entradas = walkdir::WalkDir::new(&dir)
-            .into_iter()
-            .filter_entry(|e| !fora.iter().any(|f| e.path() == f) && e.file_name() != "_anexos")
-            .filter_map(|e| e.ok());
-        for e in entradas {
-            let relevante = if e.file_type().is_dir() {
-                e.depth() > 0
-            } else {
-                e.path().extension().and_then(|x| x.to_str()).is_some_and(|x| x.eq_ignore_ascii_case("md") || x.eq_ignore_ascii_case("pdf"))
+        let midia = dir.join(crate::espacos::APP_DIR).join("Media");
+        let mut soltos = Vec::new();
+        for e in walkdir::WalkDir::new(&dir).into_iter().filter_entry(|e| e.path() != midia).filter_map(|e| e.ok()) {
+            let partes: Vec<String> = match e.path().strip_prefix(&dir) {
+                Ok(rel) => rel.components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect(),
+                Err(_) => continue,
             };
-            if !relevante {
+            let fora_do_indice = partes.first().is_some_and(|p| p == "src") || partes.iter().any(|p| p == "_anexos");
+            if e.file_type().is_dir() {
+                let Some((_, mtime)) = ler(&e) else { continue };
+                out.pastas.insert(e.path().to_path_buf(), mtime);
+                if e.depth() > 0 && !fora_do_indice {
+                    out.assinatura.insert(e.path().to_path_buf(), (0, mtime));
+                }
                 continue;
             }
-            if let Ok(m) = e.metadata() {
-                out.insert(e.path().to_path_buf(), (if m.is_dir() { 0 } else { m.len() }, m.modified().unwrap_or(std::time::UNIX_EPOCH)));
+            if !e.file_type().is_file() {
+                continue;
+            }
+            let ext = e.path().extension().and_then(|x| x.to_str()).map(|x| x.to_ascii_lowercase()).unwrap_or_default();
+            let indexavel = !fora_do_indice && (ext == "md" || ext == "pdf");
+            let solto = e_solto(&partes);
+            if !indexavel && !solto {
+                continue;
+            }
+            // A pasta já foi vista nesta passada (o walkdir entrega a pasta antes do que há nela).
+            let pasta_igual = !reler && e.path().parent().is_some_and(|pai| out.pastas.get(pai).is_some() && anterior.and_then(|a| a.pastas.get(pai)) == out.pastas.get(pai));
+            let reaproveitada = if indexavel || !pasta_igual { None } else { anterior.and_then(|a| a.metas.get(e.path()).copied()) };
+            let Some((tamanho, modificado)) = reaproveitada.or_else(|| ler(&e)) else { continue };
+            if indexavel {
+                out.assinatura.insert(e.path().to_path_buf(), (tamanho, modificado));
+            }
+            if solto {
+                out.metas.insert(e.path().to_path_buf(), (tamanho, modificado));
+                soltos.push(ArquivoSolto { rel: partes.join("/"), tamanho, modificado });
             }
         }
+        out.soltos.insert(dir, soltos);
     }
     out
 }
@@ -114,32 +202,43 @@ async fn reindexar_completo(state: &AppState, motivo: &'static str) {
 fn vigiar_por_varredura(state: AppState, handle: tokio::runtime::Handle) {
     std::thread::spawn(move || {
         let raiz = state.config.notes_root.clone();
-        let medir = |raiz: &std::path::Path| {
+        let mut relida = std::time::Instant::now();
+        // Varre, publica os arquivos soltos para o Canvas e devolve quanto a passada levou.
+        let mut medir = |anterior: Option<&Varredura>| {
+            let reler = relida.elapsed() >= RELER_SOLTOS;
+            if reler {
+                relida = std::time::Instant::now();
+            }
             let t = std::time::Instant::now();
-            let a = assinatura(raiz);
-            (a, t.elapsed())
+            let v = varrer_arvore(&raiz, anterior, reler);
+            publicar_soltos(Some(v.soltos.clone()));
+            (v, t.elapsed())
         };
-        let (mut ultima, mut custo) = medir(&raiz);
+        let (mut ultima, mut custo) = medir(None);
         let intervalo = |c: Duration| (c * 10).clamp(Duration::from_secs(10), Duration::from_secs(60));
-        tracing::info!(arquivos = ultima.len(), ms = custo.as_millis() as u64, intervalo_s = intervalo(custo).as_secs(), "watcher: varredura periódica ligada");
+        let soltos: usize = ultima.soltos.values().map(Vec::len).sum();
+        tracing::info!(arquivos = ultima.assinatura.len(), soltos, ms = custo.as_millis() as u64, intervalo_s = intervalo(custo).as_secs(), "watcher: varredura periódica ligada");
         loop {
             std::thread::sleep(intervalo(custo));
             if NOTIFY_FUNCIONA.load(Ordering::Relaxed) {
+                // Sem varredura a lista do Canvas envelheceria: ele volta a varrer por conta própria.
+                publicar_soltos(None);
                 tracing::info!("watcher: o notify recebe eventos externos; varredura periódica desligada");
                 return;
             }
-            let (atual, c) = medir(&raiz);
+            let (atual, c) = medir(Some(&ultima));
             custo = c;
-            if atual == ultima {
+            if atual.assinatura == ultima.assinatura {
+                ultima = atual;
                 continue;
             }
-            let mudancas = mudancas_externas(&state, &ultima, &atual);
+            let mudancas = mudancas_externas(&state, &ultima.assinatura, &atual.assinatura);
             // Só o que o servidor mesmo escreveu (rotas já reindexaram esses itens): nada a reconstruir.
             if mudancas.is_empty() {
                 ultima = atual;
                 continue;
             }
-            let incremental = como_incremental(&state, &mudancas, &ultima);
+            let incremental = como_incremental(&state, &mudancas, &ultima.assinatura);
             let state = state.clone();
             handle.block_on(async move {
                 match incremental {
@@ -156,7 +255,7 @@ fn vigiar_por_varredura(state: AppState, handle: tokio::runtime::Handle) {
                 }
             });
             // A própria adoção grava arquivos: reassina para não reindexar de novo por causa dela.
-            (ultima, custo) = medir(&raiz);
+            (ultima, custo) = medir(Some(&atual));
         }
     });
 }
@@ -216,4 +315,35 @@ pub fn iniciar(state: AppState) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn soltos_reaproveitam_o_que_nao_mudou_e_veem_arquivo_novo() {
+        let raiz = std::env::temp_dir().join(format!("ecos-vigia-soltos-{}-{}", std::process::id(), ulid::Ulid::new()));
+        let esp = raiz.join("Dono");
+        std::fs::create_dir_all(esp.join("Fotos")).unwrap();
+        std::fs::write(esp.join(crate::espacos::MARCADOR), "pessoal:u1").unwrap();
+        std::fs::write(esp.join("Fotos/a.png"), "aaaa").unwrap();
+        let primeira = varrer_arvore(&raiz, None, true);
+        assert_eq!(primeira.soltos[&esp].iter().map(|a| a.rel.as_str()).collect::<Vec<_>>(), ["Fotos/a.png"]);
+
+        // Pasta igual: o tamanho vem da passada anterior, sem reler o arquivo.
+        let segunda = varrer_arvore(&raiz, Some(&primeira), false);
+        assert_eq!(segunda.soltos[&esp], primeira.soltos[&esp]);
+
+        // Arquivo novo: aparece na próxima passada (a pasta mudou).
+        std::thread::sleep(Duration::from_millis(20));
+        std::fs::write(esp.join("Fotos/b.jpg"), "bb").unwrap();
+        let terceira = varrer_arvore(&raiz, Some(&segunda), false);
+        let mut rels: Vec<_> = terceira.soltos[&esp].iter().map(|a| (a.rel.clone(), a.tamanho)).collect();
+        rels.sort();
+        let _ = std::fs::remove_dir_all(&raiz);
+        assert_eq!(rels, [("Fotos/a.png".to_string(), 4), ("Fotos/b.jpg".to_string(), 2)]);
+        // Os soltos nunca entram na assinatura do índice.
+        assert!(!terceira.assinatura.keys().any(|p| p.extension().is_some_and(|x| x == "png" || x == "jpg")));
+    }
 }

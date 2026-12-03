@@ -291,6 +291,34 @@ fn varrer_com_cache(raiz: &std::path::Path, fechadas: &[String], restante: &mut 
     arquivos
 }
 
+/// Arquivos do espaço a partir da lista que o vigia de arquivos já montou (`jobs::watch`), sem tocar no disco. Aplica
+/// o que a varredura própria aplicaria: pastas fechadas, profundidade máxima e o teto `restante`.
+fn da_lista_do_vigia(soltos: Vec<crate::jobs::watch::ArquivoSolto>, fechadas: &[String], restante: &mut usize) -> Vec<ArquivoArvore> {
+    let data = |t: std::time::SystemTime| Some(chrono::DateTime::<chrono::Utc>::from(t).to_rfc3339());
+    let mut soltos = soltos;
+    soltos.sort_by(|a, b| a.rel.cmp(&b.rel));
+    let mut out = Vec::new();
+    for a in soltos {
+        if *restante == 0 {
+            break;
+        }
+        let partes: Vec<&str> = a.rel.split('/').collect();
+        let (pasta, anexo_de) = match partes.iter().position(|p| *p == "_anexos") {
+            Some(i) => (partes[..i].join("/"), Some(partes[i + 1].to_string())),
+            None => (partes[..partes.len() - 1].join("/"), None),
+        };
+        let profundidade = if pasta.is_empty() { 0 } else { pasta.split('/').count() };
+        let fechada = fechadas.iter().any(|f| pasta == *f || pasta.starts_with(&format!("{f}/")));
+        if fechada || profundidade > MAX_PROFUNDIDADE {
+            continue;
+        }
+        *restante -= 1;
+        let nome = partes[partes.len() - 1].to_string();
+        out.push(ArquivoArvore { caminho: a.rel, nome, pasta, tamanho: a.tamanho, modificado: data(a.modificado), anexo_de });
+    }
+    out
+}
+
 /// Varre a árvore do espaço: arquivos que não são `.md` (nota/tarefa) nem internos; `_anexos/<id>/` vira anexo do item.
 /// Pastas trancadas e fechadas (`fechadas`, caminhos lógicos) ficam de fora inteiras.
 fn varrer(raiz: &std::path::Path, fechadas: &[String], restante: &mut usize) -> Vec<ArquivoArvore> {
@@ -372,7 +400,12 @@ async fn incluir_arquivos(state: &AppState, uid: &str, espaco_pedido: Option<&st
             .filter_map(|e| {
                 let dir = crate::espacos::dir_existente(&notes_root, &crate::espacos::fisica(&e, &uid_s))?;
                 let f: &[String] = if e == "pessoal" { &fechadas } else { &[] };
-                Some((e.clone(), varrer_com_cache(&dir, f, &mut restante)))
+                // A lista do vigia vem pronta (sem disco); sem ela (boot, `notify` nativo), a varredura própria.
+                let arquivos = match crate::jobs::watch::arquivos_soltos(&dir) {
+                    Some(soltos) => da_lista_do_vigia(soltos, f, &mut restante),
+                    None => varrer_com_cache(&dir, f, &mut restante),
+                };
+                Some((e.clone(), arquivos))
             })
             .collect::<Vec<_>>()
     })
@@ -478,5 +511,70 @@ mod testes_vizinhanca {
     #[test]
     fn item_que_nao_aparece_no_grafo_devolve_vazio() {
         assert!(recortar(grafo(), "zzz", 2, true).nos.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod testes_arquivos {
+    use super::*;
+
+    /// Árvore com tudo o que a varredura trata de um jeito especial: `.md` (fica de fora), interno (`.ecos_app`,
+    /// `.ecos-tmp`, `.oculto`), anexos válidos e fora do formato, pasta fechada e subpastas.
+    fn arvore() -> std::path::PathBuf {
+        let raiz = std::env::temp_dir().join(format!("ecos-canvas-arquivos-{}-{}", std::process::id(), ulid::Ulid::new()));
+        let esp = raiz.join("Dono");
+        let criar = |rel: &str, conteudo: &str| {
+            let p = esp.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, conteudo).unwrap();
+        };
+        criar(crate::espacos::MARCADOR, "pessoal:u1");
+        criar("nota.md", "# n");
+        criar("foto.png", "png");
+        criar("Projeto/plano.pdf", "pdf pdf");
+        criar("Projeto/Sub/planilha.xlsx", "x");
+        criar("Projeto/_anexos/01ABC/recibo.jpg", "jpg!");
+        criar("Projeto/_anexos/01ABC/fundo/demais.txt", "fora do formato");
+        criar("Projeto/_anexos/solto.txt", "fora do formato");
+        criar("Projeto/.oculto/x.png", "oculto");
+        criar("Projeto/rascunho.ecos-tmp", "tmp");
+        criar("Trancada/segredo.pdf", "s");
+        criar(".ecos_app/Media/img.png", "m");
+        criar(".ecos_app/Eventos/e.md", "e");
+        raiz
+    }
+
+    fn resumo(v: &[ArquivoArvore]) -> Vec<(String, String, String, u64, Option<String>)> {
+        let mut r: Vec<_> = v.iter().map(|a| (a.caminho.clone(), a.nome.clone(), a.pasta.clone(), a.tamanho, a.anexo_de.clone())).collect();
+        r.sort();
+        r
+    }
+
+    #[test]
+    fn lista_do_vigia_da_o_mesmo_que_a_varredura_propria() {
+        let raiz = arvore();
+        let esp = raiz.join("Dono");
+        let fechadas = vec!["Trancada".to_string()];
+        let mut restante = MAX_ARQUIVOS;
+        let propria = varrer(&esp, &fechadas, &mut restante);
+        let mapa = crate::jobs::watch::soltos_para_teste(&raiz);
+        let mut restante2 = MAX_ARQUIVOS;
+        let do_vigia = da_lista_do_vigia(mapa.get(&esp).cloned().unwrap_or_default(), &fechadas, &mut restante2);
+        let _ = std::fs::remove_dir_all(&raiz);
+        assert_eq!(resumo(&do_vigia), resumo(&propria));
+        assert_eq!(restante, restante2);
+        let caminhos: Vec<String> = resumo(&do_vigia).into_iter().map(|r| r.0).collect();
+        assert_eq!(caminhos, ["Projeto/Sub/planilha.xlsx", "Projeto/_anexos/01ABC/recibo.jpg", "Projeto/plano.pdf", "foto.png"]);
+    }
+
+    #[test]
+    fn teto_de_arquivos_vale_para_a_lista_do_vigia() {
+        let raiz = arvore();
+        let mapa = crate::jobs::watch::soltos_para_teste(&raiz);
+        let mut restante = 2;
+        let v = da_lista_do_vigia(mapa.get(&raiz.join("Dono")).cloned().unwrap_or_default(), &[], &mut restante);
+        let _ = std::fs::remove_dir_all(&raiz);
+        assert_eq!(v.len(), 2);
+        assert_eq!(restante, 0);
     }
 }

@@ -21,10 +21,11 @@ function guardarLargura(n: number) { try { localStorage.setItem(CHAVE_LARGURA, S
 export function AbaTarefa({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   if (!pathname.startsWith("/tarefa/") && !pathname.startsWith("/notas/nota/")) return <>{children}</>;
-  return <LayoutAbaTarefa>{children}</LayoutAbaTarefa>;
+  return <DocumentoEmAba>{children}</DocumentoEmAba>;
 }
 
-function LayoutAbaTarefa({ children }: { children: ReactNode }) {
+/** O documento no padrão Focus embutido na tela (sem camada flutuante). A nota usa direto quando abre fora de uma moldura Focus. */
+export function DocumentoEmAba({ children }: { children: ReactNode }) {
   const [painelAberto, setPainelAberto] = useState(true);
   const [largura, setLargura] = useState(larguraSalva);
   const [arrastando, setArrastando] = useState(false);
