@@ -59,6 +59,10 @@ if (!import.meta.env.PROD && "serviceWorker" in navigator && (location.protocol 
   }).catch(() => undefined);
 }
 
+// Ícones de ação só aparecem com mouse ou S Pen: o dedo passando pela tela não conta.
+const marcarPonteiro = (e: PointerEvent) => { document.documentElement.dataset.ponteiro = e.pointerType === "touch" ? "dedo" : "fino"; };
+for (const tipo of ["pointerover", "pointerdown"] as const) window.addEventListener(tipo, marcarPonteiro, { capture: true, passive: true });
+
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     <ErrorBoundary>

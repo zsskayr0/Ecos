@@ -27,9 +27,9 @@ export function TaskListRow({ tarefa }: { tarefa: Tarefa }) {
       <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${PONTO_POR_PRIORIDADE[tarefa.prioridade]}`} />
       <div className="min-w-0 flex-1">
         <p className={`truncate text-[15px] font-medium ${arquivada ? CLASSE_TITULO_ARQUIVADO : concluida ? "text-text-muted line-through" : "text-text-primary"}`}>{tarefa.titulo}</p>
-        <p className="truncate text-xs text-text-muted">{tarefa.dono.nome}{tarefa.atualizadoEm && <> · <TempoEdicao iso={tarefa.atualizadoEm} /></>}</p>
+        <p className="truncate text-[13.1px] text-text-muted md:text-xs">{tarefa.dono.nome}{tarefa.atualizadoEm && <> · <TempoEdicao iso={tarefa.atualizadoEm} /></>}</p>
       </div>
-      <span className="shrink-0 font-mono-value text-xs text-text-muted">{hora ?? (tarefa.durationMin ? formatDuracao(tarefa.durationMin) : "")}</span>
+      <span className="shrink-0 font-mono-value text-[13.1px] text-text-muted md:text-xs">{hora ?? (tarefa.durationMin ? formatDuracao(tarefa.durationMin) : "")}</span>
     </button>
   );
 }

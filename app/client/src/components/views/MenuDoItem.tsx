@@ -100,7 +100,7 @@ export function useMenuDoItem(itensDaVisao: FeedItem[], selecionados: Set<string
     </>
   );
 
-  return { abrirEm, alternarEm, chaveAberta: menu ? chaveDo(menu.item) : null, elemento };
+  return { abrirEm, alternarEm, itensDoMenu, chaveAberta: menu ? chaveDo(menu.item) : null, elemento };
 }
 
 export type MenuDoItem = Pick<ReturnType<typeof useMenuDoItem>, "abrirEm" | "alternarEm" | "chaveAberta">;

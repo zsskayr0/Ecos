@@ -95,7 +95,7 @@ export const ItemMenu = ({ onClick, children, ativo }: { onClick: () => void; ch
   <button type="button" role="menuitem" onClick={onClick} className={`flex min-h-9 w-full items-center rounded-lg px-3 text-left text-sm text-text-primary hover:bg-surface-2 ${ativo ? "bg-surface-2" : ""}`}>{children}</button>;
 
 /** Barra de ações: some até o hover/foco no desktop; em telas de toque fica sempre visível. */
-export const CLASSE_BARRA = "flex items-center gap-0.5 opacity-0 transition-opacity group-hover/cartao:opacity-100 group-focus-within/cartao:opacity-100 [@media(hover:none)]:opacity-100";
+export const CLASSE_BARRA = "pointer-events-none flex items-center gap-0.5 opacity-0 transition-opacity [[data-ponteiro=fino]_&]:group-hover/cartao:pointer-events-auto [[data-ponteiro=fino]_&]:group-hover/cartao:opacity-100 [&:has(:focus-visible)]:pointer-events-auto [&:has(:focus-visible)]:opacity-100";
 
 /** Fim do conteúdo cortado no card expandido: leva ao documento completo. */
 export function AvisoCortado({ onAbrir, tipo }: { onAbrir: () => void; tipo: "nota" | "tarefa" }) {

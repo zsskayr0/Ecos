@@ -3,7 +3,7 @@ import { CheckCircle2, FileText, ChevronLeft, GripVertical, ChevronRight, Clock,
 import { AvatarUsuario } from "@/components/common/AvatarUsuario";
 import { CAMPOS_VISAO, camposDaVisao, camposPadraoDaLista, diaDoItem, gruposDaVisao, valorDoCampo, type LayoutVisao, type VisualizacaoPersonalizada } from "@/lib/visualizacoes";
 import type { MenuDoItem } from "./MenuDoItem";
-import { ConteudoNotaGrade } from "./ConteudoNotaGrade";
+import { ColunasGrade, ConteudoNotaGrade } from "./ConteudoNotaGrade";
 import { previewDaNota } from "@/lib/note-media";
 import { useAbrirDocumento } from "@/lib/documento-popup";
 import { tarefas } from "@/lib/api";
@@ -57,6 +57,9 @@ export function LayoutVisualizacao({ visao, modo, itens, desktop, selecionados, 
   const quadro = modo === "kanban" || (modo === "board" && !!agrupar && !mosaico);
   /** Grupos como blocos com cabeçalho, alça de ordem e cartões arrastáveis: as colunas (lado a lado) e o mosaico. */
   const blocos = quadro || mosaico;
+  // No celular os visuais são trocados: o Board sem agrupamento vira as duas colunas e a Grade, a coluna de alturas livres.
+  const duasColunas = !desktop && modo === "board" && !blocos;
+  const alturaLivre = !desktop && modo === "grade" ? true : estiloBoard && !duasColunas;
   const moverPor = blocos && (agrupar === "status" || agrupar === "prioridade") ? agrupar : null;
   const destinos = moverPor === "status"
     ? [{ id: "pendente", nome: "Pendente" }, { id: "concluida", nome: "Concluída" }, { id: "arquivada", nome: "Arquivada" }] as const
@@ -358,19 +361,19 @@ export function LayoutVisualizacao({ visao, modo, itens, desktop, selecionados, 
         </span>
       </div>;
     }
-    return <div className={`group relative ${estiloBoard ? "" : item.tipo === "nota" ? "aspect-[4/5]" : "aspect-[8/7]"} min-w-0 ${item.tipo === "nota" ? `rounded-[24px] border border-transparent bg-surface-1 ${selecionados.has(chave) ? "!border-steel-400" : ""} shadow-[0_10px_28px_-6px_rgba(70,50,30,0.14),0_1px_3px_rgba(70,50,30,0.06)] hover:shadow-[0_14px_34px_-6px_rgba(70,50,30,0.22),0_1px_3px_rgba(70,50,30,0.08)]` : `rounded-xl border shadow-[0_1px_2px_rgba(0,0,0,0.08)] hover:shadow-[0_4px_12px_rgba(0,0,0,0.14)] ${selecionados.has(chave) ? "border-steel-400 bg-surface-2" : "border-border bg-surface-1 hover:border-steel-500/60"}`} transition-[box-shadow,border-color]`}>
+    return <div className={`group relative ${alturaLivre ? "" : duasColunas ? (item.tipo === "nota" ? "min-h-[170px]" : "") : item.tipo === "nota" ? "aspect-[4/5]" : "aspect-[8/7]"} min-w-0 ${item.tipo === "nota" ? `rounded-[24px] border border-transparent bg-surface-1 ${selecionados.has(chave) ? "!border-steel-400" : ""} shadow-[0_10px_28px_-6px_rgba(70,50,30,0.14),0_1px_3px_rgba(70,50,30,0.06)] hover:shadow-[0_14px_34px_-6px_rgba(70,50,30,0.22),0_1px_3px_rgba(70,50,30,0.08)]` : `rounded-xl border shadow-[0_1px_2px_rgba(0,0,0,0.08)] hover:shadow-[0_4px_12px_rgba(0,0,0,0.14)] ${selecionados.has(chave) ? "border-steel-400 bg-surface-2" : "border-border bg-surface-1 hover:border-steel-500/60"}`} transition-[box-shadow,border-color]`}>
       <button type="button" draggable={arrastavel} onDragStart={aoArrastar} onClick={aoClicar} className={`flex h-full w-full min-w-0 flex-col overflow-hidden text-left text-sm outline-none ${item.tipo === "nota" ? "gap-2.5 rounded-[24px] p-[22px]" : "gap-2 rounded-xl p-4"} focus-visible:ring-2 focus-visible:ring-steel-400`}>
-        {item.tipo === "nota" ? <ConteudoNotaGrade titulo={item.titulo} preview={descricao} revisada={!!item.ultimaRevisaoEm} mostrarRevisao={!visao.campos || visao.campos.includes("revisao")} flexivel={estiloBoard} /> : <>
+        {item.tipo === "nota" ? <ConteudoNotaGrade titulo={item.titulo} preview={descricao} revisada={!!item.ultimaRevisaoEm} mostrarRevisao={!visao.campos || visao.campos.includes("revisao")} flexivel={alturaLivre} estreita={duasColunas} /> : <>
         <span data-titulo-grade className="flex h-7 items-center pr-9">
           {pilulaData && <span className={`flex min-w-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-xs ${corPrazo}`}><Clock size={13} strokeWidth={1.75} className="shrink-0 opacity-70" /><span className="truncate font-mono-value">{pilulaData}</span></span>}
         </span>
         <span className="flex items-start gap-1.5">
           {concluida && <CheckCircle2 size={16} strokeWidth={1.75} className="mt-0.5 shrink-0 text-success" />}
-          <span className={`break-words font-body text-sm font-semibold ${estiloBoard ? "line-clamp-4" : "line-clamp-2"} leading-snug ${concluida ? "text-text-muted line-through" : "text-text-primary"}`}>{item.titulo || "Sem título"}</span>
+          <span className={`break-words font-body text-sm font-semibold ${alturaLivre || duasColunas ? "line-clamp-4" : "line-clamp-2"} leading-snug ${concluida ? "text-text-muted line-through" : "text-text-primary"}`}>{item.titulo || "Sem título"}</span>
         </span>
-        {descricao && <span lang="pt-BR" className={`text-left text-[13px] leading-snug text-text-secondary ${estiloBoard ? "line-clamp-4" : "line-clamp-2"}`}>{descricao}</span>}
+        {descricao && <span lang="pt-BR" className={`text-left text-[13px] leading-snug text-text-secondary ${alturaLivre || duasColunas ? "line-clamp-4" : "line-clamp-2"}`}>{descricao}</span>}
         {total > 0 && <span className="flex items-center justify-between text-[13px] text-text-secondary"><span className="flex items-center gap-1.5"><ListChecks size={15} strokeWidth={1.75} className="text-text-muted" />Subtarefas</span><span className="font-mono-value">{feitas}/{total}</span></span>}
-        <span className={`${estiloBoard ? "mt-1" : "mt-auto"} flex items-center justify-between gap-2 border-t border-border/60 pt-2.5 text-xs`}>
+        <span className={`${alturaLivre || duasColunas ? "mt-1" : "mt-auto"} flex items-center justify-between gap-2 border-t border-border/60 pt-2.5 text-xs`}>
           <span className="flex min-w-0 items-center gap-2">
             {mostrarResponsavel && <AvatarUsuario usuarioId={item.dono.id} nome={item.dono.nome} corFundo={item.origemEquipe?.cor} tamanho={22} />}
             {tarefa && <span className={`flex items-center gap-1 rounded-md px-2.5 py-1 font-medium ${CLASSE_PRIORIDADE[tarefa.prioridade]}`}><Flag size={12} strokeWidth={1.75} />{ROTULO_PRIORIDADE[tarefa.prioridade]}</span>}
@@ -383,7 +386,7 @@ export function LayoutVisualizacao({ visao, modo, itens, desktop, selecionados, 
         </span>
         </>}
       </button>
-      <span data-sem-arrastar className="absolute right-3 top-4 opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [&:has(:focus-visible)]:opacity-100 [@media(hover:none)]:opacity-100" onClick={(e) => e.stopPropagation()}>
+      <span data-sem-arrastar className="absolute right-3 top-4 pointer-events-none opacity-0 [[data-ponteiro=fino]_&]:group-hover:pointer-events-auto [[data-ponteiro=fino]_&]:group-hover:opacity-100 [&:has(:focus-visible)]:pointer-events-auto [&:has(:focus-visible)]:opacity-100" onClick={(e) => e.stopPropagation()}>
         <button type="button" aria-label={`Ações de ${item.titulo || "item"}`} aria-haspopup="menu" aria-expanded={menuItem.chaveAberta === chave} data-gatilho-menu-explorador="" onClick={(e) => menuItem.alternarEm(item, e.currentTarget.getBoundingClientRect())}
             className="flex size-7 items-center justify-center rounded-md text-text-muted hover:bg-surface-3 hover:text-text-primary"><MoreHorizontal size={16} /></button>
       </span>
@@ -400,7 +403,7 @@ export function LayoutVisualizacao({ visao, modo, itens, desktop, selecionados, 
     const colunas = celulas.map(({ campo, valor }) => <span key={campo} title={`${CAMPOS_VISAO[campo]}: ${valor || "—"}`} className={`${largura[campo] ?? "w-28"} shrink-0 truncate text-xs text-text-muted ${campo === "prazo" || campo === "duracao" ? "font-mono-value" : ""} ${campo === "prioridade" && item.tipo === "tarefa" ? cor : ""}`}>{valor}</span>);
     return <button type="button" onClick={aoClicar} className={`flex w-full min-w-0 items-center gap-3 rounded-md px-2 py-1.5 text-left hover:bg-surface-2 ${selecionados.has(chave) ? "bg-surface-2" : ""}`}>
       <Icone aria-hidden data-icone-linha size={16} strokeWidth={1.75} className={`shrink-0 transition-opacity duration-150 ${cor}`} />
-      <span className={`min-w-0 flex-1 truncate text-sm font-medium ${concluida ? "text-text-muted line-through" : "text-text-primary"}`}>{item.titulo || "Sem título"}</span>
+      <span className={`min-w-0 flex-1 truncate ${desktop ? "text-sm" : "text-[15px]"} font-medium ${concluida ? "text-text-muted line-through" : "text-text-primary"}`}>{item.titulo || "Sem título"}</span>
       {desktop && colunas.length > 0 && <span className="flex shrink-0 items-center gap-3 pr-8">{colunas}</span>}
     </button>;
   }
@@ -427,7 +430,7 @@ export function LayoutVisualizacao({ visao, modo, itens, desktop, selecionados, 
       })}</span>}
     </button>;
     const arrastaPorPonteiro = blocos && desktop && !compacto;
-    return <div key={chave} {...(arrastaPorPonteiro ? { "data-cartao-quadro": item.id, onPointerDown: (e: PonteiroReact<HTMLElement>) => iniciarArrasteCartao(e, item) } : {})} className={`min-w-0 ${estiloBoard && !compacto ? (blocos ? "mb-2.5 break-inside-avoid" : "mb-3 break-inside-avoid") : ""}`}>
+    return <div key={chave} {...(arrastaPorPonteiro ? { "data-cartao-quadro": item.id, onPointerDown: (e: PonteiroReact<HTMLElement>) => iniciarArrasteCartao(e, item) } : {})} className={`min-w-0 ${estiloBoard && !compacto && !duasColunas ? (blocos ? "mb-2.5 break-inside-avoid" : "mb-3 break-inside-avoid") : ""}`}>
     {compacto ? botao : envolver(item, botao, false, false, blocos ? "coluna" : modo === "lista" ? "linha" : item.tipo === "nota" && (modo === "grade" || estiloBoard) ? "nota" : modo === "grade" || estiloBoard)}
 
     </div>;
@@ -544,7 +547,7 @@ export function LayoutVisualizacao({ visao, modo, itens, desktop, selecionados, 
           ? <Flag aria-hidden size={14} strokeWidth={1.75} style={{ color: PONTO_GRUPO[grupo.nome] }} />
           : <span aria-hidden className="size-2 rounded-full" style={{ background: PONTO_GRUPO[grupo.nome] ?? "rgb(140 140 140)" }} />}{agrupar === "prioridade" && PONTO_GRUPO[grupo.nome] ? `Prioridade ${grupo.nome.toLowerCase()}` : agrupar ? grupo.nome : "Todos"} <span className="text-xs font-normal text-text-muted">{grupo.itens.length}</span></h3>
         : <h3 className="mb-2 text-sm font-semibold text-text-primary">{agrupar ? grupo.nome : "Todos"} <span className="font-normal text-text-muted">{grupo.itens.length}</span></h3>)}
-      {modo === "tabela" ? tabela(grupo.itens) : <div className={modo === "grade" ? "grid gap-3" : estiloBoard ? "" : modo === "lista" ? "space-y-0.5" : "space-y-2"} style={modo === "grade" ? { gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))" } : blocos ? (desktop ? { columnWidth: "13rem", columnGap: "0.625rem" } : undefined) : estiloBoard ? { columnWidth: "230px", columnGap: "0.75rem" } : undefined}>{grupo.itens.map((item) => cartao(item))}</div>}
+      {modo === "tabela" ? tabela(grupo.itens) : duasColunas ? <ColunasGrade filhos={grupo.itens.map((item) => cartao(item))} /> : <div className={modo === "grade" ? "grid gap-3" : estiloBoard ? "" : modo === "lista" ? "space-y-0.5" : "space-y-2"} style={modo === "grade" ? { gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))" } : blocos ? (desktop ? { columnWidth: "13rem", columnGap: "0.625rem" } : undefined) : estiloBoard ? { columnWidth: "230px", columnGap: "0.75rem" } : undefined}>{grupo.itens.map((item) => cartao(item))}</div>}
     </section>;
   })}{blocos && desktop && <div ref={linhaInsercao} aria-hidden className="pointer-events-none fixed left-0 top-0 z-[999] hidden h-0.5 rounded-full bg-cyan" />}</div>;
 }

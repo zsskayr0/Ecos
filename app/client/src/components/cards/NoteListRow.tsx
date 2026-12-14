@@ -12,7 +12,7 @@ export function NoteListRow({ nota }: { nota: Nota }) {
       <FileText size={16} strokeWidth={1.75} className="shrink-0 text-steel-300" />
       <div className="min-w-0 flex-1">
         <p className={`truncate text-[15px] font-medium ${nota.arquivada ? CLASSE_TITULO_ARQUIVADO : "text-text-primary"}`}>{nota.titulo}</p>
-        <p className="truncate text-xs text-text-muted">{nota.dono.nome}{nota.atualizadoEm && <> · <TempoEdicao iso={nota.atualizadoEm} /></>}</p>
+        <p className="truncate text-[13.1px] text-text-muted md:text-xs">{nota.dono.nome}{nota.atualizadoEm && <> · <TempoEdicao iso={nota.atualizadoEm} /></>}</p>
       </div>
     </button>
   );

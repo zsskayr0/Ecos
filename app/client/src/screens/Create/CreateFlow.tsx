@@ -16,6 +16,7 @@ import { FormShell } from "./FormShell";
 import { NoteForm } from "./NoteForm";
 import { TaskForm } from "./TaskForm";
 import { TransactionForm } from "./TransactionForm";
+import { fecharDialogoDoTopo } from "@/components/common/Dialog";
 import { EventoDialog } from "@/screens/Eventos/EventoDialog";
 import { AnexosPendentes, enviarAnexosPendentes } from "@/screens/Vault/comprovantes/AnexosPendentes";
 
@@ -476,6 +477,25 @@ export function CreateFlow({ embedded = false, onTitleChange, pastaContexto, con
   }
   const encerrarRef = useRef(encerrar);
   encerrarRef.current = encerrar;
+
+  // Celular: a captura tem a própria entrada no histórico, para o voltar do sistema (ou do navegador) fechar a tela
+  // em vez de andar por trás dela ou sair do app.
+  const capturaNoHistorico = !!capturaAberta && !embedded;
+  useEffect(() => {
+    if (!capturaNoHistorico || window.matchMedia?.("(min-width: 1024px)").matches) return;
+    const marcar = () => window.history.pushState({ ...window.history.state, ecosCaptura: true }, "");
+    const voltar = () => {
+      if (fecharDialogoDoTopo()) { marcar(); return; }
+      encerrarRef.current();
+    };
+    marcar();
+    window.addEventListener("popstate", voltar);
+    return () => {
+      window.removeEventListener("popstate", voltar);
+      // Fechada por outro caminho (X, salvar): tira a entrada que sobrou.
+      if (window.history.state?.ecosCaptura) window.history.back();
+    };
+  }, [capturaNoHistorico]);
 
   // No desktop o X da janela desmonta este componente (e monta outro do zero): sem passar por `encerrar`, o aviso
   // e a gravação do que ainda estava no intervalo dos 600 ms teriam de acontecer aqui.

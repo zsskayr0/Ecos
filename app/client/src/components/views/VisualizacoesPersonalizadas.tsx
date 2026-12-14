@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
-import { CalendarDays, ChartNoAxesColumn, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CirclePlus, Columns3, Copy, Grid2x2, LayoutDashboard, LayoutGrid, List, ListTree, Pencil, Settings2, Table2, Timer, Trash2, Workflow, X } from "lucide-react";
+import { CalendarDays, ChartNoAxesColumn, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CirclePlus, Columns3, Copy, Grid2x2, LayoutDashboard, LayoutGrid, List, Rows2, ListTree, Pencil, Settings2, Table2, Timer, Trash2, Workflow, X } from "lucide-react";
 import { Dialog } from "@/components/common/Dialog";
 import { SeletorEcos } from "@/components/common/SeletorEcos";
 import type { OpcaoMenu } from "@/components/common/MenuSuspenso";
@@ -134,7 +134,7 @@ export function VisualizacoesPersonalizadas({ contexto, visualizacoes, ativa, mo
     mudar({ campos: ordem });
   }
   const classeCampo = "ecos-input mt-1 block w-full";
-  const opcoesLayout: OpcaoMenu<LayoutVisao>[] = disponiveis.map((t) => ({ valor: t.valor, rotulo: t.nome, icone: ICONES[t.valor] }));
+  const opcoesLayout: OpcaoMenu<LayoutVisao>[] = disponiveis.map((t) => ({ valor: t.valor, rotulo: t.nome, icone: !desktop && t.valor === "grade" ? Rows2 : ICONES[t.valor] }));
   const opcoesLocal: OpcaoMenu<string>[] = [{ valor: "", rotulo: "Usar o layout da visão" }, ...opcoesLayout];
   const opcoesAgrupar: OpcaoMenu<string>[] = [{ valor: "", rotulo: "Padrão do layout" }, { valor: "-", rotulo: "Sem agrupamento" }, ...AGRUPAMENTOS.filter((campo) => camposDisponiveis.includes(campo)).map((campo) => ({ valor: campo as string, rotulo: CAMPOS_VISAO[campo] }))];
   const opcoesDisposicao: OpcaoMenu<"colunas" | "mosaico">[] = [{ valor: "mosaico", rotulo: "Mosaico" }, { valor: "colunas", rotulo: "Colunas lado a lado" }];
@@ -195,7 +195,8 @@ export function VisualizacoesPersonalizadas({ contexto, visualizacoes, ativa, mo
       <div ref={trilhoAbas} onScroll={() => { if (menu && !menu.fechando) fecharMenu(); }} className="flex min-w-0 items-center overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <GrupoDeslizante className="flex w-max shrink-0 select-none items-center" classeRealce={`after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-full after:bg-text-primary ${arraste ? "opacity-0" : ""}`}>
         {ordenadas.map(({ visao: v }, indice) => {
-          const Icone = ICONES[v.id === ativa && modoLocal ? modoLocal : desktop ? v.modo : v.modoMobile];
+          const modoDaAba = v.id === ativa && modoLocal ? modoLocal : desktop ? v.modo : v.modoMobile;
+          const Icone = !desktop && modoDaAba === "grade" ? Rows2 : ICONES[modoDaAba];
           const movendo = arraste?.origem === indice;
           let x = 0;
           if (arraste) {
@@ -263,7 +264,7 @@ export function VisualizacoesPersonalizadas({ contexto, visualizacoes, ativa, mo
     {editando && <Dialog rotuloId="visualizacao-titulo" onFechar={() => setEditando(null)}>
       <form className="flex max-h-[88dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-surface-1 shadow-nav" onSubmit={(e) => { e.preventDefault(); const nome = editando.nome.trim() || (nova ? nomeDoTipo(editando.modo) : ""); if (!nome) return; salvar({ ...editando, nome }); if (nova) selecionar(editando.id); setEditando(null); }}>
         <header className="flex items-center gap-3 border-b border-border px-5 py-4">
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-text-secondary">{(() => { const Icone = ICONES[editando.modo]; return <Icone size={17} />; })()}</span>
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-text-secondary">{(() => { const Icone = !desktop && editando.modo === "grade" ? Rows2 : ICONES[editando.modo]; return <Icone size={17} />; })()}</span>
           <div className="min-w-0 flex-1">
             <h2 id="visualizacao-titulo" className="text-base font-semibold text-text-primary">{nova ? "Nova visão" : "Configurar visão"}</h2>
             <p className="truncate text-xs text-text-muted">Como esta lista aparece e quais itens ela mostra.</p>
