@@ -79,7 +79,9 @@ export function ComposedAreaChart({
   labelEvery,
   onSelect,
   showForecast = true,
+  mode = "divergente",
 }: {
+  mode?: "divergente" | "compartilhada";
   points: ComposedAreaPoint[];
   /** Liga/desliga a faixa das previsões. Ao virar, ela sobe (ou recolhe) numa onda e o eixo se ajusta junto. */
   showForecast?: boolean;
@@ -116,17 +118,19 @@ export function ComposedAreaChart({
   const maxY = useAnimado(alvoMax, 700);
   // Ao abrir, o gráfico se revela da esquerda para a direita.
   const revelado = useAnimado(1, 900, suave, 0);
+  const compartilhado = useAnimado(mode === "compartilhada" ? 1 : 0, 650);
 
   if (points.length === 0) return <EmptyChart />;
 
   const plotTop = PAD.top;
   const plotBottom = H - PAD.bottom;
   const zeroY = plotTop + (plotBottom - plotTop) / 2;
+  const baseY = zeroY + compartilhado * (plotBottom - zeroY);
   const halfHeight = (plotBottom - plotTop) / 2;
 
   const x = scaleLinear([0, points.length - 1], [PAD.left, W - PAD.right]);
-  const incomeY = (cents: number) => zeroY - (cents / 100 / maxY) * halfHeight;
-  const expenseY = (cents: number) => zeroY + (cents / 100 / maxY) * halfHeight;
+  const incomeY = (cents: number) => baseY - (cents / 100 / maxY) * halfHeight * (1 + compartilhado);
+  const expenseY = (cents: number) => zeroY + (cents / 100 / maxY) * halfHeight * (1 - compartilhado) + compartilhado * (plotBottom - zeroY - (cents / 100 / maxY) * 2 * halfHeight);
   // Quanto da previsão de cada ponto já "subiu": é o que faz a faixa crescer em onda em vez de aparecer de uma vez.
   const onda = points.map((_, i) => ondaNoPonto(progressoPrevisao, i, points.length));
   const incomeForecast = (p: ComposedAreaPoint, i: number) => p.incomeForecastCents * (onda[i] ?? 0);
@@ -139,7 +143,7 @@ export function ComposedAreaChart({
     return points.map((p, i) => `${i === 0 ? "M" : "L"}${x(i)},${yFn(p, i)}`).join(" ");
   }
   function buildArea(yFn: Altura): string {
-    return `${buildLine(yFn)} L${x(points.length - 1)},${zeroY} L${x(0)},${zeroY} Z`;
+    return `${buildLine(yFn)} L${x(points.length - 1)},${baseY} L${x(0)},${baseY} Z`;
   }
   /** Faixa (ribbon) entre duas curvas — usada pra desenhar o "previsto" por cima do confirmado. */
   function buildBand(innerYFn: Altura, outerYFn: Altura): string {
@@ -202,7 +206,7 @@ export function ComposedAreaChart({
 
         {gridSteps.map((t) => {
           const gy = zeroY - t * halfHeight;
-          const value = maxY * t;
+          const value = maxY * (t * (1 - compartilhado) + ((t + 1) / 2) * compartilhado);
           return (
             <g key={t}>
               <line
@@ -215,7 +219,7 @@ export function ComposedAreaChart({
                 opacity={t === 0 ? 1 : 0.5}
               />
               <text x={PAD.left - 8} y={gy + 3} textAnchor="end" fontSize={10} fontFamily="Inter, sans-serif" fill="var(--text-faint)">
-                {t === 0 ? "R$0" : `${t > 0 ? "+" : "−"}${compactBRL(Math.abs(value))}`}
+                {mode === "compartilhada" ? (value < 0.001 ? "R$0" : compactBRL(value)) : (t === 0 ? "R$0" : `${t > 0 ? "+" : "−"}${compactBRL(Math.abs(value))}`)}
               </text>
             </g>
           );
@@ -223,8 +227,8 @@ export function ComposedAreaChart({
 
         <g clipPath={`url(#${uid}-composed-reveal)`}>
           {/* Confirmado (efetivado) — área sólida cheia, do jeito que sempre foi. */}
-          <path d={confirmedIncomeArea} fill={`url(#${uid}-composed-income-fill)`} stroke="none" />
-          <path d={confirmedExpenseArea} fill={`url(#${uid}-composed-expense-fill)`} stroke="none" />
+          <path opacity={1 - compartilhado * 0.8} d={confirmedIncomeArea} fill={`url(#${uid}-composed-income-fill)`} stroke="none" />
+          <path opacity={1 - compartilhado * 0.8} d={confirmedExpenseArea} fill={`url(#${uid}-composed-expense-fill)`} stroke="none" />
           <path d={confirmedIncomeLine} fill="none" stroke={incomeColor} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
           <path d={confirmedExpenseLine} fill="none" stroke={expenseColor} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
 

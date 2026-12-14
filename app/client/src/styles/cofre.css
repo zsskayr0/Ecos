@@ -64,7 +64,14 @@ html[data-theme="light"] .cofre-launch-form { --cofre-income: var(--ecos-success
 .cofre-legend { display: flex; gap: 14px; }
 .cofre-legend span { display: inline-flex; align-items: center; gap: 5px; font-size: 10px; color: var(--text-faint); }
 .cofre-legend i { width: 6px; height: 6px; border-radius: 2px; }
+.cofre-chart-view { display:flex; align-items:center; padding:3px; gap:2px; border:1px solid var(--border); border-radius:12px; background:var(--panel); }
+.cofre-chart-view button { display:grid; place-items:center; width:32px; height:28px; border-radius:8px; color:var(--text-faint); transition:background .2s ease, color .2s ease, transform .2s ease; }
+.cofre-chart-view button:hover { color:var(--text); background:var(--panel-elevated); }
+.cofre-chart-view button[aria-pressed="true"] { color:var(--text); background:var(--panel-elevated); }
+.cofre-chart-view button:active { transform:scale(.94); }
+@media (prefers-reduced-motion:reduce) { .cofre-chart-view button { transition:none; } }
 .cofre-forecast { padding: 6px 9px; min-height: 34px; border: 1px solid var(--border); border-radius: 20px; font-size: 10px; color: var(--text-faint); }
+.cofre-forecast-icon { display:grid; place-items:center; width:36px; padding:0; transition:background .2s ease, color .2s ease, border-color .2s ease; }
 .cofre-forecast[aria-pressed="true"] { background: var(--panel-elevated); border-color: var(--border-strong); }
 .cofre-chart-caption { color: var(--text-faint); font-size: 10px; margin: 8px 0; }
 .cofre-chart-table { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 10px; font-size: 11px; color: var(--text-muted); }
