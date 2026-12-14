@@ -14,6 +14,7 @@ pub mod captura;
 pub mod equipes;
 pub mod eventos;
 pub mod icones;
+pub mod inbox;
 #[cfg(test)]
 mod eventos_testes;
 #[cfg(test)]
@@ -166,6 +167,8 @@ fn rotas_protegidas(state: AppState) -> Router<AppState> {
         .route("/arquivos/enviar", post(arquivos::enviar).layer(DefaultBodyLimit::max(anexos_comuns::TAMANHO_MAXIMO_MULTIPART_BYTES)))
         .route("/arquivos/problemas", get(arquivos_problemas::listar))
         .route("/arquivos/problemas/corrigir", post(arquivos_problemas::corrigir))
+        .route("/inbox", get(inbox::listar).post(inbox::enviar).layer(DefaultBodyLimit::max(anexos_comuns::TAMANHO_MAXIMO_MULTIPART_BYTES)))
+        .route("/inbox/:nome", get(inbox::baixar).delete(inbox::excluir))
         .route("/pastas", get(pastas::listar).post(pastas::criar).patch(pastas::renomear).delete(pastas::excluir))
         .route("/documentos/:hash", get(pastas::documento))
         .route("/tarefas", get(tarefas::listar).post(tarefas::criar))

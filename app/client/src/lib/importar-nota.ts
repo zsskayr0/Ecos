@@ -166,12 +166,12 @@ export async function docxParaMarkdown(buf: ArrayBuffer): Promise<DocxConvertido
 const TIPO_IMAGEM: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", bmp: "image/bmp", webp: "image/webp", svg: "image/svg+xml", emf: "image/emf", wmf: "image/wmf" };
 
 /** Importa um .md ou .docx como nota nova. Devolve o id. */
-export async function importarArquivoComoNota(arquivo: File, pasta?: string): Promise<string> {
+export async function importarArquivoComoNota(arquivo: File, pasta?: string, espaco?: string): Promise<string> {
   if (/\.docx$/i.test(arquivo.name)) {
     if (arquivo.size > LIMITE_DOCX) throw new Error("maior que 40 MB");
     const { markdown, imagens } = await docxParaMarkdown(await arquivo.arrayBuffer());
     const nome = arquivo.name.replace(/\.docx$/i, ".md");
-    const nota = await notas.importar({ nome, conteudo: markdown, pasta });
+    const nota = await notas.importar({ nome, conteudo: markdown, pasta, espaco });
     if (!imagens.length) return nota.id;
     let corpo = markdown;
     for (const im of imagens) {
@@ -188,5 +188,5 @@ export async function importarArquivoComoNota(arquivo: File, pasta?: string): Pr
     return nota.id;
   }
   if (arquivo.size > LIMITE_MD) throw new Error("maior que 2 MB");
-  return (await notas.importar({ nome: arquivo.name, conteudo: await arquivo.text(), pasta })).id;
+  return (await notas.importar({ nome: arquivo.name, conteudo: await arquivo.text(), pasta, espaco })).id;
 }

@@ -11,6 +11,8 @@ import { useModoVisualizacao } from "@/components/common/ViewModeToggle";
 import { useMinhasEquipes } from "@/lib/use-minhas-equipes";
 import { useAuth } from "@/lib/auth-context";
 import { useRefreshBus } from "@/lib/refresh-bus";
+import { SoltarArquivos } from "@/components/common/SoltarArquivos";
+import { useReceberArquivos } from "@/lib/receber-arquivos";
 import { useAppUI } from "@/lib/ui-context";
 import { caminhoPastaNaRota } from "@/lib/pasta-contexto";
 
@@ -31,6 +33,7 @@ export function TaskFoldersRootScreen() {
   const { versao } = useRefreshBus();
   const { espacoAtivo, intercalarEquipes, filtroEquipeId } = useAppUI();
   const [modo] = useModoVisualizacao("tarefas");
+  const receber = useReceberArquivos();
   const [subpastas, setSubpastas] = useState<{ caminho: string; nome: string; contagem_itens: number }[] | null>(null);
   const [tarefas, setTarefas] = useState<TarefaResumo[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
@@ -54,7 +57,7 @@ export function TaskFoldersRootScreen() {
   }, [versao, tentativa, espacoAtivo, intercalarEquipes, filtroEquipeId]);
 
   return (
-    <div className={`px-4 pt-1 ${desktop ? "flex h-full min-h-0 flex-col" : ""}`}>
+    <SoltarArquivos tipo="tarefa" espaco={espacoAtivo} className={`px-4 pt-1 ${desktop ? "flex h-full min-h-0 flex-col" : "min-h-full"}`}>
       <div className="mb-4 flex items-center justify-between gap-2">
         <h1 className="min-w-0 truncate font-display text-2xl text-text-primary">Tarefas</h1>
       </div>
@@ -65,6 +68,7 @@ export function TaskFoldersRootScreen() {
         chave="tarefas"
         corIcone="text-cyan"
         pastas={subpastas ?? []}
+        aoSoltarArquivos={(p, lista) => void receber(lista, { tipo: "tarefa", pasta: p.caminho, espaco: espacoAtivo })}
         aoAbrir={(p) => navigate(`/tarefas/pasta/${caminhoPastaNaRota(p.caminho)}`)}
         aoCriar={() => navigate("/tarefas/pasta/nova")}
       />
@@ -77,6 +81,6 @@ export function TaskFoldersRootScreen() {
           <ListaDeItens rolagemPropria abasEditaveis conta={perfil?.id} chave="tarefas" tipoPastas="tarefa" mostrarCriada pesquisavel placeholderBusca="Pesquisar em todas as tarefas…" modo={modo} semFeedNoDesktop itens={tarefas.map((t) => tarefaResumoParaView(t, equipes, perfil))} />
         )}
       </div>
-    </div>
+    </SoltarArquivos>
   );
 }

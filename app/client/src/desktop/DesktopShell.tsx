@@ -17,7 +17,7 @@ import { CommandPalette } from "./CommandPalette";
 import { DocumentoJanela } from "./DocumentoJanela";
 import { MenuCriar } from "./MenuCriar";
 import { Rail } from "./Rail";
-import { SoltarNoCofre } from "./SoltarNoCofre";
+import { ArrastoDeArquivos } from "./ArrastoDeArquivos";
 import { TabDragProvider } from "./tab-drag";
 import { LARGURA_MENU_RECOLHIDO, useLarguraMenu } from "./arvore-lateral";
 import { GuiasSlotContext } from "./TabBar";
@@ -335,7 +335,7 @@ function Conteudo() {
 
   return (
     <DocumentoPopupContext.Provider value={abrirDocumento}>
-    <SoltarNoCofre />
+    <ArrastoDeArquivos />
     {cofreAberto ? (
       <div className="flex h-dvh flex-col overflow-hidden bg-base">
         <div className="min-h-0 flex-1 overflow-hidden"><MemoryRouter initialEntries={[cofreCaminhoInicial()]}><PathReporter chave="cofre" hist={[cofreCaminhoInicial()]} idx={0} /><Suspense fallback={<EstadoCarregando />}><VaultScreen embedded voltar={() => setCofreAberto(false)} /></Suspense></MemoryRouter></div>

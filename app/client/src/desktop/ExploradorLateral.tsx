@@ -11,6 +11,8 @@ import { useRefreshBus } from "@/lib/refresh-bus";
 import { avisar } from "@/lib/toast";
 import { mensagemDeErro } from "@/lib/erros";
 import { useWorkspaceOpcional } from "./workspace-store";
+import { useReceberArquivos } from "@/lib/receber-arquivos";
+import { useAlvosDeArquivos } from "@/lib/soltar-arquivos";
 import { abrirPastaNosArquivos } from "./navegacao-abas";
 import { MenuExplorador, type ItemMenuExplorador } from "./MenuExplorador";
 import type { ItemParaMover } from "./MoverExplorador";
@@ -73,6 +75,8 @@ export function ExploradorLateral() {
   const [cache, setCache] = useState<Record<string, Conteudo>>({});
   const [abertas, setAbertas] = useState<Set<string>>(lerAbertas);
   const workspace = useWorkspaceOpcional();
+  const receber = useReceberArquivos();
+  const deFora = useAlvosDeArquivos();
   const focada = workspace?.state.panes.find((p) => p.id === workspace.state.focusedPaneId);
   const caminhoAtivo = focada?.tabs.find((t) => t.id === focada.activeTabId)?.path ?? null;
   const pedindo = useRef(new Set<string>());
@@ -484,11 +488,12 @@ export function ExploradorLateral() {
           return (
             <li key={p.caminho} role="treeitem" aria-expanded={aberta} aria-selected={selecao.has(p.caminho)} className={entrando.has(p.caminho) ? "ecos-entra-item" : undefined}>
               <div
-                className={`group relative flex h-7 w-full items-center rounded-md pr-2 text-[13px] font-semibold text-text-primary ${alvo === p.caminho ? "bg-surface-3 ring-1 ring-inset ring-cyan/60" : selecao.has(p.caminho) ? "bg-surface-3" : pastaNaTela === p.caminho ? "bg-surface-2" : "hover:bg-surface-2"}`}
+                className={`group relative flex h-7 w-full items-center rounded-md pr-2 text-[13px] font-semibold text-text-primary ${alvo === p.caminho || deFora.sobre === p.caminho ? "bg-surface-3 ring-1 ring-inset ring-cyan/60" : selecao.has(p.caminho) ? "bg-surface-3" : pastaNaTela === p.caminho ? "bg-surface-2" : "hover:bg-surface-2"}`}
                 style={recuo(nivel)}
                 onContextMenu={aoClicarDireito({ tipo: "pasta", pasta: p })}
                 onPointerDown={(e) => arrastar(e, p.caminho, `/arquivos?pasta=${encodeURIComponent(p.caminho)}`, p.nome, "pasta")}
-                {...soltarEm(p.caminho)}>
+                {...soltarEm(p.caminho)}
+                {...deFora.alvo(p.caminho, (lista) => void receber(lista, { pasta: p.caminho, espaco }))}>
                 {pastaNaTela === p.caminho && <span className="absolute -left-1 bottom-1.5 top-1.5 w-0.5 rounded-full bg-cyan" />}
                 <button type="button" tabIndex={-1} data-sem-arraste="" aria-label={aberta ? `Recolher ${p.nome}` : `Expandir ${p.nome}`} onClick={() => alternar(p.caminho)}
                   className="mr-0.5 flex h-6 w-5 shrink-0 items-center justify-center rounded text-text-muted hover:bg-surface-3 hover:text-text-primary">

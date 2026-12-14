@@ -716,7 +716,7 @@ export const notas = {
   criar: (payload: { titulo: string; corpo?: string; pasta?: string; tags?: string[]; espaco?: string; modo?: "texto" | "pagina" }) =>
     post<{ id: string }>("/notas", payload),
   /** `.md` de fora: o servidor completa o front-matter que faltar e não mexe no corpo. */
-  importar: (payload: { nome: string; conteudo: string; pasta?: string }) =>
+  importar: (payload: { nome: string; conteudo: string; pasta?: string; espaco?: string }) =>
     post<{ id: string; titulo: string; pasta: string | null }>("/notas/importar", payload),
   /** `base_versao`: a versão sobre a qual a edição foi feita. Se a nota mudou desde então, o servidor responde 409 `CONFLICT`. */
   atualizar: (id: string, payload: AtualizarNotaPayload) =>
@@ -761,6 +761,26 @@ export const notas = {
     obter: (id: string) => get<TintaNota>(`/notas/${id}/tinta`),
     salvar: (id: string, payload: SalvarTintaNota) => put<{ revisao: number; largura_coluna: number | null }>(`/notas/${id}/tinta`, payload),
   },
+};
+
+// --- Inbox -----------------------------------------------------------------
+
+export interface ItemInbox { nome: string; bytes: number; chegou_em: string }
+
+/** Arquivos à espera de virar nota ou tarefa (guardados como chegaram, fora das listas). */
+export const inbox = {
+  listar: () => get<{ itens: ItemInbox[] }>("/inbox"),
+  enviar: (arquivo: File) => {
+    const dados = new FormData();
+    dados.append("arquivo", arquivo);
+    return req<{ nome: string }>("/inbox", { method: "POST", body: dados });
+  },
+  baixar: async (nome: string): Promise<File> => {
+    const blob = await reqBlob(`/inbox/${encodeURIComponent(nome)}`);
+    if (!blob) throw new ApiError("NOT_FOUND", "Esse arquivo não está mais no Inbox.", 404);
+    return new File([blob], nome);
+  },
+  excluir: (nome: string) => del<{ ok: true }>(`/inbox/${encodeURIComponent(nome)}`),
 };
 
 // --- Folders (section 11.5) -------------------------------------------------

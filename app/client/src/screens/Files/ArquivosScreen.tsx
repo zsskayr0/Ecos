@@ -26,6 +26,7 @@ import { useAbrirDocumento } from "@/lib/documento-popup";
 import { useEspacoFiltro } from "@/lib/use-espaco-filtro";
 import { useIsDesktop } from "@/lib/use-viewport";
 import { useRefreshBus } from "@/lib/refresh-bus";
+import { useReceberArquivos } from "@/lib/receber-arquivos";
 import { BarraSelecaoArquivos, type PainelBarra } from "./BarraSelecaoArquivos";
 import { useAcoesEmLote } from "./acoes-em-lote";
 import { useModoExplorador } from "@/lib/use-modo-explorador";
@@ -260,6 +261,7 @@ export function ArquivosScreen() {
   const comArvore = desktop && !modoExplorador;
   const abrirDocumento = useAbrirDocumento();
   const { versao, notificar } = useRefreshBus();
+  const receber = useReceberArquivos();
   const espaco = useEspacoFiltro() ?? "pessoal";
   const { icones: iconesExtensao, marca, colorirPrioridade } = useMarcasArquivo();
   const [params, setParams] = useSearchParams();
@@ -708,6 +710,13 @@ export function ArquivosScreen() {
     notificar();
   }
 
+  /** Arrastados do computador: texto pergunta se é nota ou tarefa; o resto entra como arquivo. */
+  async function soltarDeFora(lista: File[], destino: string) {
+    const grandes = lista.filter((f) => f.size > LIMITE_ENVIO);
+    if (grandes.length) avisar(`Maior que 120 MB, não enviado: ${grandes.map((f) => f.name).join(", ")}.`, "erro");
+    await receber(lista.filter((f) => f.size <= LIMITE_ENVIO), { pasta: destino, espaco });
+  }
+
   /** F2 renomeia o selecionado; Delete manda a seleção para a Lixeira; Backspace sobe uma pasta; Ctrl+A marca tudo. */
   function teclaNaLista(e: KeyboardEvent) {
     if (!desktop || renomeando || excluindo || (e.target as HTMLElement).tagName === "INPUT") return;
@@ -903,7 +912,7 @@ export function ArquivosScreen() {
         e.preventDefault();
         e.stopPropagation();
         setAlvo(null);
-        if (e.dataTransfer.files?.length) void enviarArquivos([...e.dataTransfer.files], destino);
+        if (e.dataTransfer.files?.length) void soltarDeFora([...e.dataTransfer.files], destino);
       },
     };
   }

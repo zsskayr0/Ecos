@@ -4,6 +4,7 @@ import {
   CalendarClock,
   CalendarDays,
   FolderTree,
+  Inbox,
   HelpCircle,
   Home,
   Library,
@@ -25,6 +26,7 @@ import { ABAS_COFRE } from "@/screens/Settings/abas-cofre";
 
 export type ModuloId =
   | "inicio"
+  | "inbox"
   | "feed"
   | "hoje"
   | "agenda"
@@ -53,6 +55,7 @@ interface Modulo {
 
 const MODULOS: Record<ModuloId, Modulo> = {
   inicio: { id: "inicio", titulo: "Início", icone: Home, raiz: "/inicio" },
+  inbox: { id: "inbox", titulo: "Inbox", icone: Inbox, raiz: "/inbox" },
   feed: { id: "feed", titulo: "Feed", icone: Newspaper, raiz: "/feed" },
   // Id "hoje" mantido: preferências salvas do trilho referenciam o módulo por ele.
   hoje: { id: "hoje", titulo: "Timeline", icone: GitCommitVertical, raiz: "/timeline" },
@@ -75,9 +78,9 @@ const MODULOS: Record<ModuloId, Modulo> = {
 };
 
 /** Ordem do rail: navegação principal em cima, utilitários embaixo. */
-export const RAIL_PRINCIPAL: ModuloId[] = ["inicio", "agenda", "eventos", "tarefas", "notas", "arquivos", "canvas", "feed", "cofre", "media"];
+export const RAIL_PRINCIPAL: ModuloId[] = ["inicio", "inbox", "agenda", "eventos", "tarefas", "notas", "arquivos", "canvas", "feed", "cofre", "media"];
 /** Modo explorador: só os módulos que não são arquivos; notas e o resto ficam na árvore embaixo. */
-export const RAIL_EXPLORADOR: ModuloId[] = ["inicio", "agenda", "tarefas", "notas", "cofre"];
+export const RAIL_EXPLORADOR: ModuloId[] = ["inicio", "inbox", "agenda", "tarefas", "notas", "cofre"];
 export const RAIL_UTILITARIOS: ModuloId[] = ["lixeira"];
 
 export function moduloDaRota(path: string): Modulo {

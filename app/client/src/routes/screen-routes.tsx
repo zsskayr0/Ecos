@@ -83,6 +83,7 @@ const OrganizationScreen = carregar(() => import("@/screens/Settings/Organizatio
 const AdministracaoScreen = carregar(() => import("@/screens/Settings/AdministracaoScreen"), "AdministracaoScreen");
 const HelpScreen = carregar(() => import("@/screens/Help/HelpScreen"), "HelpScreen");
 const MediaScreen = carregar(() => import("@/screens/Media/MediaScreen"), "MediaScreen");
+const InboxScreen = carregar(() => import("@/screens/Inbox/InboxScreen"), "InboxScreen");
 const ArquivosScreen = carregar(() => import("@/screens/Files/ArquivosScreen"), "ArquivosScreen");
 const FileViewerScreen = carregar(() => import("@/screens/Media/FileViewerScreen"), "FileViewerScreen");
 const CanvasConfigScreen = carregar(() => import("@/screens/Settings/CanvasConfigScreen"), "CanvasConfigScreen");
@@ -143,6 +144,7 @@ export const screenRoutes = (
     <Route path="/tarefas/pasta/nova" element={tela(TaskFolderCreateScreen)} />
     <Route path="/tarefas/pasta/*" element={tela(TaskFolderScreen)} />
     <Route path="/media" element={tela(MediaScreen, <SkeletonMidia />)} />
+    <Route path="/inbox" element={tela(InboxScreen)} />
     <Route path="/arquivos" element={tela(ArquivosScreen)} />
     <Route path="/media/ver" element={tela(FileViewerScreen)} />
     <Route path="/lixeira" element={tela(TrashScreen, <SkeletonLixeira />)} />

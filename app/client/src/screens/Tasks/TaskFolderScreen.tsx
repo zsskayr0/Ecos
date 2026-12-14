@@ -14,6 +14,9 @@ import { tarefaResumoParaView } from "@/lib/adapters";
 import { useMinhasEquipes } from "@/lib/use-minhas-equipes";
 import { useAuth } from "@/lib/auth-context";
 import { useRefreshBus } from "@/lib/refresh-bus";
+import { SoltarArquivos } from "@/components/common/SoltarArquivos";
+import { useReceberArquivos } from "@/lib/receber-arquivos";
+import { useAppUI } from "@/lib/ui-context";
 import { TituloJanelaContext } from "@/lib/documento-popup";
 import { useEspacoFiltro } from "@/lib/use-espaco-filtro";
 import { caminhoPastaNaRota } from "@/lib/pasta-contexto";
@@ -41,6 +44,8 @@ export function TaskFolderScreen() {
 
 
   const espaco = useEspacoFiltro();
+  const { espacoAtivo } = useAppUI();
+  const receber = useReceberArquivos();
   const pastaAtual = usePastaAtual(caminho, "tarefa", espaco);
   const [editando, setEditando] = useState(false);
   // O servidor responde depois de o painel fechar: só segue para o nome novo se a pessoa ainda estiver nesta pasta.
@@ -66,7 +71,7 @@ export function TaskFolderScreen() {
   }, [caminho, versao, espaco]);
 
   return (
-    <div className={`px-4 pt-1 ${desktop ? "flex h-full min-h-0 flex-col" : ""}`}>
+    <SoltarArquivos tipo="tarefa" pasta={caminho} espaco={espaco} className={`px-4 pt-1 ${desktop ? "flex h-full min-h-0 flex-col" : "min-h-full"}`}>
       <CaminhoDaPasta modulo="tarefas" caminho={caminho} />
       <div className="mb-4 flex items-center justify-between">
         <h1 className="group flex items-center gap-2 font-display text-2xl text-text-primary">
@@ -93,6 +98,7 @@ export function TaskFolderScreen() {
             aoCriar={() => navigate(`/tarefas/pasta/nova?pai=${encodeURIComponent(caminho)}`)}
             corIcone="text-cyan"
             pastas={subpastas}
+            aoSoltarArquivos={(p, lista) => void receber(lista, { tipo: "tarefa", pasta: p.caminho, espaco: espaco ?? espacoAtivo })}
             aoAbrir={(p) => navigate(`/tarefas/pasta/${caminhoPastaNaRota(p.caminho)}`)}
           />
       </div>
@@ -104,6 +110,6 @@ export function TaskFolderScreen() {
           <ListaDeItens rolagemPropria abasEditaveis conta={perfil?.id} chave="tarefas" tipoPastas="tarefa" mostrarCriada pesquisavel placeholderBusca={`Pesquisar em ${nomeExibicao}…`} pastaBase={caminho} chaveFiltros={`tarefas:${caminho}`} modo={modo} semFeedNoDesktop itens={itens.map((t) => tarefaResumoParaView(t, equipes, perfil))} />
         )}
       </div>
-    </div>
+    </SoltarArquivos>
   );
 }

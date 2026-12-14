@@ -16,7 +16,7 @@ import java.util.UUID
 
 /**
  * Arquivos recebidos pelo menu "Compartilhar" do Android. Há dois destinos no menu: "Ecos" (imagens viram anexo de
- * uma nota) e "Ecos Cofre" (imagens e PDF viram comprovante; é o `activity-alias` [DESTINO_COFRE] do manifesto).
+ * uma nota; .md, texto, .docx e PDF vão para o Inbox) e "Ecos Cofre" (imagens e PDF viram comprovante; é o `activity-alias` [DESTINO_COFRE] do manifesto).
  *
  * A permissão de leitura do URI recebido é temporária, então cada imagem é copiada pro cache do app assim que a
  * intent chega. O front (WebView) pega a lista por `window.EcosCompartilhar` e lê os bytes em pedaços, pra não
@@ -64,7 +64,9 @@ class CompartilharBridge(private val contexto: Context) {
     private fun copiar(uri: Uri, destino: String): Boolean {
         return try {
             val mime = contexto.contentResolver.getType(uri) ?: return false
-            val aceito = mime.startsWith("image/") || (destino == "cofre" && mime == "application/pdf")
+            // "Ecos" aceita também arquivos para o Inbox; pelo tipo genérico, só os que o nome diz o que são.
+            val aceito = mime.startsWith("image/") || mime == "application/pdf" ||
+                (destino != "cofre" && (mime.startsWith("text/") || EXTENSOES_INBOX.any { nomeDe(uri, mime).endsWith(it, ignoreCase = true) }))
             if (!aceito) return false
             val id = UUID.randomUUID().toString()
             val destinoArquivo = File(pasta, id)
@@ -143,6 +145,7 @@ class CompartilharBridge(private val contexto: Context) {
 
     companion object {
         const val LIMITE_BYTES = 40L * 1024 * 1024
+        private val EXTENSOES_INBOX = listOf(".md", ".markdown", ".txt", ".docx")
         /** Nome do `activity-alias` do manifesto que representa "Ecos Cofre" no menu Compartilhar. */
         const val DESTINO_COFRE = "CompartilharCofre"
     }

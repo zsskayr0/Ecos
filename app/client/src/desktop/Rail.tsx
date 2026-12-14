@@ -6,6 +6,8 @@ import { RAIL_EXPLORADOR, RAIL_PRINCIPAL, RAIL_UTILITARIOS, moduloDaRota, modulo
 import { definirArvoreLateralVisivel, definirLarguraMenu } from "./arvore-lateral";
 import { abrirPastaNosArquivos } from "./navegacao-abas";
 import { useWorkspace } from "./workspace-store";
+import { guardarNoInbox } from "@/lib/receber-arquivos";
+import { useAlvosDeArquivos } from "@/lib/soltar-arquivos";
 
 const CHAVE_EXPANDIDA = "ecos.desktop.rail.expandida";
 const CHAVE_LARGURAS = "ecos.desktop.rail.larguras.v1";
@@ -99,6 +101,7 @@ export function Rail({ abrirCofre }: { abrirCofre: () => void }) {
   useEffect(() => { try { localStorage.setItem(CHAVE_SECOES, JSON.stringify([...recolhidas])); } catch { /* só conveniência */ } }, [recolhidas]);
   const alternarSecao = (id: string) => setRecolhidas((r) => { const p = new Set(r); if (p.has(id)) p.delete(id); else p.add(id); return p; });
   const { state, dispatch } = useWorkspace();
+  const deFora = useAlvosDeArquivos();
   const focada = state.panes.find((p) => p.id === state.focusedPaneId);
   const abaAtiva = focada?.tabs.find((t) => t.id === focada.activeTabId);
   const moduloAtivo = abaAtiva ? moduloDaRota(abaAtiva.path).id : null;
@@ -124,6 +127,7 @@ export function Rail({ abrirCofre }: { abrirCofre: () => void }) {
       <button
         key={id}
         type="button"
+        {...(id === "inbox" ? deFora.alvo(id, (lista) => void guardarNoInbox(lista)) : {})}
         aria-label={modulo.titulo}
         aria-current={ativo ? "page" : undefined}
         title={expandida ? "Ctrl+clique abre ao lado" : `${modulo.titulo} — Ctrl+clique abre ao lado`}
@@ -141,7 +145,7 @@ export function Rail({ abrirCofre }: { abrirCofre: () => void }) {
         }}
         className={`relative flex ${compacto ? "h-9" : "h-10"} items-center rounded-xl transition-colors ${expandida ? "w-full gap-3 px-3" : "w-10 justify-center"} ${
           id === "lixeira" ? (ativo ? "bg-error/15 text-error" : "text-error/75 hover:bg-error/10 hover:text-error") : ativo ? "bg-surface-2 text-text-primary" : "text-text-muted hover:bg-surface-2 hover:text-text-primary"
-        }`}
+        } ${deFora.sobre === id ? "ring-2 ring-cyan" : ""}`}
       >
         {ativo && <span className={`absolute -left-2 ${compacto ? "top-1.5 bottom-1.5" : "top-2 bottom-2"} w-0.5 rounded-full ${id === "lixeira" ? "bg-error" : "bg-cyan"}`} />}
         <modulo.icone size={19} strokeWidth={1.75} className="shrink-0" />

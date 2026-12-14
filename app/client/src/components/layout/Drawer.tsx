@@ -14,7 +14,7 @@ import {
   User,
   Users,
   Wallet,
-  X,
+  X, Inbox,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -33,6 +33,7 @@ interface ItemMenu {
 
 /** Navegação lateral do mobile, organizada como o rail do desktop. */
 const MODULOS: ItemMenu[] = [
+  { rota: "/inbox", rotulo: "Inbox", Icone: Inbox },
   { rota: "/timeline", rotulo: "Timeline", Icone: GitCommitVertical },
   { rota: "/feed", rotulo: "Feed", Icone: Newspaper },
   { rota: "/agenda", rotulo: "Agenda", Icone: CalendarDays },

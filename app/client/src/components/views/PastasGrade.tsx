@@ -1,6 +1,7 @@
 import { ArvorePastas } from "@/components/common/ArvorePastas";
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Check, ChevronRight, FileText, Folder, FolderInput, FolderPlus, ListChecks, MoreHorizontal, Pencil, StickyNote, Trash2, X } from "lucide-react";
+import { useAlvosDeArquivos } from "@/lib/soltar-arquivos";
 import { ApiError, pastas as pastasApi } from "@/lib/api";
 import { useRefreshBus } from "@/lib/refresh-bus";
 import { useEspacoFiltro } from "@/lib/use-espaco-filtro";
@@ -48,6 +49,8 @@ interface Props {
   titulo?: string;
   corIcone: string;
   aoAbrir: (pasta: PastaResumo) => void;
+  /** Arquivos de fora soltos em cima de uma pasta. */
+  aoSoltarArquivos?: (pasta: PastaResumo, arquivos: File[]) => void;
   /** Quando presente, mostra o bloco tracejado "Nova pasta". */
   aoCriar?: () => void;
   rotuloCriar?: string;
@@ -147,7 +150,9 @@ function Recolhivel({ oculto, cortar, children }: { oculto: boolean; cortar: boo
  * cabeçalho oculta e mostra todas de uma vez — a escolha vale para o módulo
  * inteiro e fica guardada.
  */
-export function PastasGrade({ pastas: pastasRecebidas, chave, titulo = "Pastas", corIcone, aoAbrir, aoCriar, rotuloCriar = "Nova pasta", espaco: espacoProp, visualizacao = "grade", itens = [], aoAbrirItem }: Props) {
+export function PastasGrade({ pastas: pastasRecebidas, chave, titulo = "Pastas", corIcone, aoAbrir, aoCriar, rotuloCriar = "Nova pasta", espaco: espacoProp, visualizacao = "grade", itens = [], aoAbrirItem, aoSoltarArquivos }: Props) {
+  const alvos = useAlvosDeArquivos();
+  const soltarNa = (p: PastaResumo) => (aoSoltarArquivos ? alvos.alvo(p.caminho, (lista) => aoSoltarArquivos(p, lista)) : {});
   // Sem `espaco` explícito vale o espaço que a tela está mostrando; antes caía no Pessoal e apagava/renomeava a pasta errada.
   // Pastas fixadas primeiro (a ordenação é estável: o resto mantém a ordem do servidor).
   const sobrepostas = usePastasOtimistas();
@@ -266,7 +271,7 @@ export function PastasGrade({ pastas: pastasRecebidas, chave, titulo = "Pastas",
         <Recolhivel oculto={ocultas} cortar={animando}>
         <div className={`gap-3 pb-1 ${estilo === "compacta" ? "grid grid-cols-2 sm:flex sm:flex-wrap" : "grid"}`} style={estilo === "compacta" ? undefined : { gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 180px), 1fr))" }}>
           {pastasVisiveis.map((p, i) => (
-            <div key={p.caminho} style={entrada(i, ocultas)} className={`relative flex min-w-0 ${menu === p.caminho ? "z-30" : ""} rounded-card bg-surface-1 transition-[opacity,transform,background-color] duration-[230ms] hover:bg-surface-2 ${estilo === "compacta" ? "h-10 max-w-full !rounded-xl" : "min-h-[124px] border border-border"} ${ocultas ? "scale-95 opacity-0" : "scale-100 opacity-100"}`}>
+            <div key={p.caminho} {...soltarNa(p)} style={entrada(i, ocultas)} className={`${alvos.sobre === p.caminho ? "ring-2 ring-cyan " : ""}relative flex min-w-0 ${menu === p.caminho ? "z-30" : ""} rounded-card bg-surface-1 transition-[opacity,transform,background-color] duration-[230ms] hover:bg-surface-2 ${estilo === "compacta" ? "h-10 max-w-full !rounded-xl" : "min-h-[124px] border border-border"} ${ocultas ? "scale-95 opacity-0" : "scale-100 opacity-100"}`}>
             <button type="button" onClick={() => abrir(p)} className={`flex min-w-0 flex-1 rounded-card text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-steel-400 ${estilo === "compacta" ? "items-center gap-2 pl-2.5 pr-9" : "flex-col items-center gap-2 p-4"}`}>
               <IlustracaoPasta pasta={p} tom={tom} compacta={estilo === "compacta"} />
               {estilo === "compacta" ? (

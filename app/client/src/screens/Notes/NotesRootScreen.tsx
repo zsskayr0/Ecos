@@ -11,7 +11,8 @@ import { PastasGrade } from "@/components/views/PastasGrade";
 import { useModoVisualizacao } from "@/components/common/ViewModeToggle";
 import { useMinhasEquipes } from "@/lib/use-minhas-equipes";
 import { useAuth } from "@/lib/auth-context";
-import { BotaoImportarNotas, SoltarMarkdown } from "@/components/common/SoltarMarkdown";
+import { BotaoImportarNotas, SoltarArquivos } from "@/components/common/SoltarArquivos";
+import { useReceberArquivos } from "@/lib/receber-arquivos";
 import { useRefreshBus } from "@/lib/refresh-bus";
 import { useAppUI } from "@/lib/ui-context";
 import { caminhoPastaNaRota } from "@/lib/pasta-contexto";
@@ -26,6 +27,7 @@ export function NotesRootScreen() {
   const { versao } = useRefreshBus();
   const { espacoAtivo, intercalarEquipes, filtroEquipeId } = useAppUI();
   const [modo] = useModoVisualizacao("notas");
+  const receber = useReceberArquivos();
   const [subpastas, setSubpastas] = useState<{ caminho: string; nome: string; contagem_itens: number }[] | null>(null);
   const [notas, setNotas] = useState<NotaResumo[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
@@ -46,7 +48,7 @@ export function NotesRootScreen() {
   }, [versao, tentativa, espacoAtivo, intercalarEquipes, filtroEquipeId]);
 
   return (
-    <SoltarMarkdown className={desktop ? "flex h-full min-h-0 flex-col px-4 pt-1" : "min-h-full px-4 pt-1"}>
+    <SoltarArquivos tipo="nota" espaco={espacoAtivo} className={desktop ? "flex h-full min-h-0 flex-col px-4 pt-1" : "min-h-full px-4 pt-1"}>
       <div className="mb-4 flex items-center justify-between gap-2">
         <h1 className="min-w-0 truncate font-display text-2xl text-text-primary">Notas</h1>
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
@@ -61,6 +63,7 @@ export function NotesRootScreen() {
         chave="notas"
         corIcone="text-steel-300"
         pastas={subpastas ?? []}
+        aoSoltarArquivos={(p, lista) => void receber(lista, { tipo: "nota", pasta: p.caminho, espaco: espacoAtivo })}
         aoAbrir={(p) => navigate(`/notas/pasta/${caminhoPastaNaRota(p.caminho)}`)}
         aoCriar={() => navigate("/notas/pasta/nova")}
       />
@@ -73,6 +76,6 @@ export function NotesRootScreen() {
           <ListaDeItens rolagemPropria abasEditaveis conta={perfil?.id} chave="notas" tipoPastas="nota" mostrarCriada modo={modo} itens={notas.map((n) => notaResumoParaView(n, equipes, perfil))} />
         )}
       </div>
-    </SoltarMarkdown>
+    </SoltarArquivos>
   );
 }

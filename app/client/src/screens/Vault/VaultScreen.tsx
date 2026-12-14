@@ -40,6 +40,7 @@ import { useFotoPerfil } from "@/lib/profile-avatar";
 import { corDaEquipe } from "@/lib/team-color";
 import { useAvatarEquipe } from "@/lib/team-avatar";
 import { useComprovantesEsperando } from "@/lib/fila-comprovantes";
+import { SoltarNoCofre } from "@/desktop/SoltarNoCofre";
 import { bloqueioManual, chaveDoCofre, esquecerSenha, lembradaExigeConfirmacao, lembrarSenha, lembrarSenhaSuportado, lerSenhaLembrada, temSenhaLembrada, limparBloqueioManual, marcarBloqueioManual } from "@/lib/cofre-lembrado";
 type Fase = "carregando" | "desativado" | "ativar" | "bloqueado" | "aberto" | "sem_conexao";
 function saudacao(nome:string) {
@@ -207,6 +208,7 @@ function VaultScreenDoEspaco({ voltar, embedded = false }: {
         void temSenhaLembrada(chave).then((ok) => { if (v) setTemLembrada(ok); });
         return () => { v = false; };
     }, [fase, chave]);
+    const raizRef = useRef<HTMLDivElement>(null);
     async function destrancarComLembrada() {
         if (await tentarDestrancarLembrada(true)) {
             if (chaveRef.current) limparBloqueioManual(chaveRef.current);
@@ -237,7 +239,8 @@ function VaultScreenDoEspaco({ voltar, embedded = false }: {
         }).then((r) => { if (ativo) remover = r; else void r.unregister(); }).catch(() => undefined);
         return () => { ativo = false; void remover?.unregister(); };
     }, [embedded]);
-    return <div className={embedded ? "cofre-app cofre-embedded" : "cofre-app"}>
+    return <div ref={raizRef} className={embedded ? "cofre-app cofre-embedded relative" : "cofre-app"}>
+        {embedded && <SoltarNoCofre alvo={raizRef}/>}
         {!embedded&&<Topbar cofre={{ voltar, trancar: fase === "aberto" ? () => void bloquear() : undefined }}/>}
         {erro && <p role="alert" className="cofre-notice">{erro}</p>}
         {fase !== "aberto" && esperando > 0 && <p role="status" className="cofre-notice">{esperando === 1 ? "1 comprovante está esperando" : `${esperando} comprovantes estão esperando`}: desbloqueie o Cofre para guardar. Se você sair antes, compartilhe de novo.</p>}

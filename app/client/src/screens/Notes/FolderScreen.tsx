@@ -13,7 +13,9 @@ import { listarTodasAsPaginas, notas as notasApi, pastas as pastasApi, type Nota
 import { notaResumoParaView } from "@/lib/adapters";
 import { useMinhasEquipes } from "@/lib/use-minhas-equipes";
 import { useAuth } from "@/lib/auth-context";
-import { BotaoImportarNotas, SoltarMarkdown } from "@/components/common/SoltarMarkdown";
+import { BotaoImportarNotas, SoltarArquivos } from "@/components/common/SoltarArquivos";
+import { useReceberArquivos } from "@/lib/receber-arquivos";
+import { useAppUI } from "@/lib/ui-context";
 import { useRefreshBus } from "@/lib/refresh-bus";
 import { TituloJanelaContext } from "@/lib/documento-popup";
 import { useEspacoFiltro } from "@/lib/use-espaco-filtro";
@@ -40,6 +42,8 @@ export function FolderScreen() {
 
 
   const espaco = useEspacoFiltro();
+  const { espacoAtivo } = useAppUI();
+  const receber = useReceberArquivos();
   const pastaAtual = usePastaAtual(caminho, "nota", espaco);
   const [editando, setEditando] = useState(false);
   // O servidor responde depois de o painel fechar: só segue para o nome novo se a pessoa ainda estiver nesta pasta.
@@ -65,7 +69,7 @@ export function FolderScreen() {
   }, [caminho, versao, espaco]);
 
   return (
-    <SoltarMarkdown pasta={caminho} className={desktop ? "flex h-full min-h-0 flex-col px-4 pt-1" : "min-h-full px-4 pt-1"}>
+    <SoltarArquivos tipo="nota" pasta={caminho} espaco={espaco} className={desktop ? "flex h-full min-h-0 flex-col px-4 pt-1" : "min-h-full px-4 pt-1"}>
       <CaminhoDaPasta modulo="notas" caminho={caminho} />
       <div className="mb-4 flex items-center justify-between">
         <h1 className="group flex items-center gap-2 font-display text-2xl text-text-primary">
@@ -94,6 +98,7 @@ export function FolderScreen() {
             aoCriar={() => navigate(`/notas/pasta/nova?pai=${encodeURIComponent(caminho)}`)}
             corIcone="text-steel-300"
             pastas={subpastas}
+            aoSoltarArquivos={(p, lista) => void receber(lista, { tipo: "nota", pasta: p.caminho, espaco: espaco ?? espacoAtivo })}
             aoAbrir={(p) => navigate(`/notas/pasta/${caminhoPastaNaRota(p.caminho)}`)}
           />
       </div>
@@ -105,6 +110,6 @@ export function FolderScreen() {
           <ListaDeItens rolagemPropria abasEditaveis conta={perfil?.id} chave="notas" tipoPastas="nota" mostrarCriada pastaBase={caminho} chaveFiltros={`notas:${caminho}`} modo={modo} itens={notas.map((n) => notaResumoParaView(n, equipes, perfil))} />
         )}
       </div>
-    </SoltarMarkdown>
+    </SoltarArquivos>
   );
 }

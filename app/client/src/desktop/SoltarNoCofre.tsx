@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { AlertTriangle, ShieldHalf } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { enfileirarComprovantes } from "@/lib/fila-comprovantes";
@@ -20,11 +20,10 @@ function talvezAceito(e: DragEvent): boolean {
 type Aviso = { texto: string; erro: boolean };
 
 /**
- * Soltar um arquivo em **qualquer ponto** da janela do Ecos guarda o comprovante no Cofre: os arquivos entram na fila
- * (memória) e o Cofre abre na aba Comprovantes, onde o primeiro vai para revisão. Soltar `.md` nas telas de Notas
- * continua importando nota (`SoltarMarkdown` responde primeiro e este componente respeita). Só existe no desktop.
+ * Soltar um arquivo **na tela do Cofre** guarda o comprovante: os arquivos entram na fila (memória) e o Cofre abre na aba
+ * Comprovantes, onde o primeiro vai para revisão. Fora do Cofre, quem trata o arquivo é `ArrastoDeArquivos`. Só no desktop.
  */
-export function SoltarNoCofre() {
+export function SoltarNoCofre({ alvo }: { alvo: RefObject<HTMLElement> }) {
   const { perfil } = useAuth();
   const perfilRef = useRef(perfil);
   perfilRef.current = perfil;
@@ -40,6 +39,8 @@ export function SoltarNoCofre() {
   }
 
   useEffect(() => {
+    const tela = alvo.current;
+    if (!tela) return;
     const esconder = () => { window.clearTimeout(timer.current); setVisivel(false); };
 
     const aoArrastar = (e: DragEvent) => {
@@ -74,26 +75,26 @@ export function SoltarNoCofre() {
       if (ignorados) mostrarAviso({ texto: `${ignorados} ${ignorados === 1 ? "arquivo ignorado" : "arquivos ignorados"}: só PDF e imagens vão para o Cofre.`, erro: false });
     };
 
-    window.addEventListener("dragenter", aoArrastar);
-    window.addEventListener("dragover", aoArrastar);
-    window.addEventListener("drop", aoSoltar);
+    tela.addEventListener("dragenter", aoArrastar);
+    tela.addEventListener("dragover", aoArrastar);
+    tela.addEventListener("drop", aoSoltar);
     window.addEventListener("dragend", esconder);
     window.addEventListener("blur", esconder);
     return () => {
-      window.removeEventListener("dragenter", aoArrastar);
-      window.removeEventListener("dragover", aoArrastar);
-      window.removeEventListener("drop", aoSoltar);
+      tela.removeEventListener("dragenter", aoArrastar);
+      tela.removeEventListener("dragover", aoArrastar);
+      tela.removeEventListener("drop", aoSoltar);
       window.removeEventListener("dragend", esconder);
       window.removeEventListener("blur", esconder);
       window.clearTimeout(timer.current);
       window.clearTimeout(avisoTimer.current);
     };
-  }, []);
+  }, [alvo]);
 
   return (
     <>
       {visivel && (
-        <div role="status" className="pointer-events-none fixed inset-0 z-[200] flex items-center justify-center bg-surface-1/80 p-6 backdrop-blur-sm">
+        <div role="status" className="pointer-events-none absolute inset-0 z-[200] flex items-center justify-center bg-surface-1/80 p-6 backdrop-blur-sm">
           <div className="flex max-w-sm flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-steel-400 bg-surface-raised px-10 py-8 text-center shadow-nav">
             <ShieldHalf size={30} className="text-steel-300" aria-hidden />
             <p className="text-base font-semibold text-text-primary">Solte para guardar no Cofre</p>

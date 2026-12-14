@@ -23,6 +23,7 @@ import { CarregandoScreen } from "@/screens/Onboarding/CarregandoScreen";
 import { PalcoIntro } from "@/components/layout/PalcoIntro";
 import { ReceptorCompartilhamento } from "@/components/layout/ReceptorCompartilhamento";
 import { ToastHost } from "@/lib/toast";
+import { PerguntaTipoHost } from "@/components/common/PerguntaTipoHost";
 import { ArrasteTarefaProvider } from "@/lib/arraste-tarefa";
 import { precisaConfigurarServidor } from "@/lib/server-config";
 import { OfflineStatus } from "@/components/common/OfflineStatus";
@@ -141,6 +142,7 @@ export default function App() {
               <Shell />
               <ReceptorCompartilhamento />
               <ToastHost />
+              <PerguntaTipoHost />
             </AuthGate>
             <OfflineStatus />
             <ArmadilhaFoco />
