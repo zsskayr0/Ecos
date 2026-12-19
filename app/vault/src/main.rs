@@ -42,6 +42,7 @@ async fn main() -> anyhow::Result<()> {
 
     jobs::backup::iniciar(state.clone());
     jobs::recorrencia::iniciar(state.clone());
+    jobs::auto_bloqueio::iniciar(state.clone());
 
     let app = routes::montar(state);
 

@@ -24,7 +24,7 @@ const LOTE: i64 = 50;
 const VALIDADE_HORAS: i64 = 24;
 /// Falhas temporárias seguidas (de itens diferentes) que desativam o endpoint do aparelho.
 const FALHAS_PARA_DESATIVAR: i64 = 10;
-pub const CATEGORIAS: [&str; 4] = ["cofre", "agenda", "equipes", "sync"];
+pub const CATEGORIAS: [&str; 5] = ["cofre", "agenda", "equipes", "sync", "conexoes"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Destino {
@@ -380,7 +380,7 @@ mod testes {
         let state = estado().await;
         let (st, p) = chamar(&state, "GET", "/api/v1/notificacoes/preferencias", None).await;
         assert_eq!(st, StatusCode::OK);
-        assert_eq!(p["items"].as_array().unwrap().len(), 4);
+        assert_eq!(p["items"].as_array().unwrap().len(), 5, "cofre, agenda, equipes, sync, conexoes");
         assert!(p["items"].as_array().unwrap().iter().all(|i| i["caixa"] == true && i["push"] == true));
         assert_eq!(chamar(&state, "PATCH", "/api/v1/notificacoes/preferencias/agenda", Some(serde_json::json!({ "push": false }))).await.0, StatusCode::OK);
         let (_, p) = chamar(&state, "GET", "/api/v1/notificacoes/preferencias", None).await;

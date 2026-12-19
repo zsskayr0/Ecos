@@ -2,12 +2,13 @@
 resolver = "2"
 members = [
     "crates/ecos-core",
+    "crates/ecos-mcp",
     "app/server",
     "app/vault",
 ]
 
 [workspace.package]
-version = "1.10.0-alpha"
+version = "1.11.0-alpha"
 edition = "2021"
 license = "MIT"
 publish = false

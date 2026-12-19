@@ -66,6 +66,29 @@ pub async fn exigir_sessao(
     mut req: Request<Body>,
     next: Next,
 ) -> Result<Response, AppError> {
+    // Token de conexão (MCP do Claude, aprovado num aparelho): caminho próprio, com a lista fechada de rotas.
+    if let Some(token) = extrair_token(&req).filter(|t| t.starts_with(crate::conexoes::PREFIXO_TOKEN)) {
+        let (usuario_id, conexao_id) = crate::conexoes::autenticar(&state, &token).await?;
+        if !crate::conexoes::permitido(req.method(), req.uri().path()) {
+            return Err(AppError::new(ErrorCode::Forbidden).with_message("Uma conexão do Claude não pode fazer isso no Ecos. Faça pelo app."));
+        }
+        let uid = usuario_id.clone();
+        let linha: Option<bool> = state
+            .db
+            .with_read(move |conn| conn.query_row("SELECT deve_trocar_senha != 0 FROM usuario WHERE id = ?1", [&uid], |r| r.get(0)).optional())
+            .await
+            .map_err(|_| AppError::new(ErrorCode::InternalError))?;
+        match linha {
+            None => return Err(AppError::new(ErrorCode::Unauthorized)),
+            Some(true) => return Err(AppError::new(ErrorCode::PasswordChangeRequired)),
+            Some(false) => {}
+        }
+        req.extensions_mut().insert(SessaoAtual(None));
+        req.extensions_mut().insert(UsuarioAutenticado(usuario_id));
+        req.extensions_mut().insert(crate::conexoes::ConexaoAtual(conexao_id));
+        return Ok(next.run(req).await);
+    }
+
     let claims = extrair_token(&req)
         .and_then(|token| session::validar_access_token(&token, &state.config.session_secret))
         .or_else(|| token_de_midia(&req, &state.config.session_secret))

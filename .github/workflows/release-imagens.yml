@@ -60,3 +60,41 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.imagem }}
           cache-to: type=gha,mode=max,scope=${{ matrix.imagem }}
+
+  # O MCP do Claude ("coloca no Ecos"): um binário por sistema, anexado à release da tag. O PC usa o .exe; as
+  # sessões na nuvem baixam o de Linux no script de setup do ambiente.
+  ecos-mcp:
+    name: ecos-mcp (${{ matrix.alvo }})
+    needs: testes
+    runs-on: ${{ matrix.so }}
+    permissions:
+      contents: write
+    strategy:
+      matrix:
+        include:
+          - so: ubuntu-latest
+            alvo: x86_64-unknown-linux-gnu
+            arquivo: ecos-mcp
+            nome: ecos-mcp-linux-x86_64
+          - so: windows-latest
+            alvo: x86_64-pc-windows-msvc
+            arquivo: ecos-mcp.exe
+            nome: ecos-mcp-windows-x86_64.exe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ecos-mcp
+      - run: cargo build -p ecos-mcp --release --locked
+      - name: Anexar à release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cp "target/release/${{ matrix.arquivo }}" "${{ matrix.nome }}"
+          # A release pode ainda não existir (as notas são escritas à parte): cria como pré-lançamento e as notas
+          # entram depois com `gh release edit`.
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --title "Ecos ${TAG#v}" --notes "" || true
+          gh release upload "$TAG" "${{ matrix.nome }}" --clobber

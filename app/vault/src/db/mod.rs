@@ -168,12 +168,43 @@ pub enum VaultDbError {
 pub struct ChaveIncorreta;
 
 #[derive(Clone)]
-pub struct VaultDb(Arc<Mutex<HashMap<String, Connection>>>);
+pub struct VaultDb(Arc<Mutex<HashMap<String, Connection>>>, Arc<Mutex<HashMap<String, std::time::Instant>>>);
 
 impl VaultDb {
     /// Nenhum cofre aberto: todos os usuários começam bloqueados.
     pub fn trancado() -> Self {
-        Self(Arc::new(Mutex::new(HashMap::new())))
+        Self(Arc::new(Mutex::new(HashMap::new())), Arc::new(Mutex::new(HashMap::new())))
+    }
+
+    /// Anota que o cofre do usuário atual acabou de ser usado por uma pessoa (pedido HTTP, não job): é o relógio
+    /// do trancamento por inatividade. Cofre trancado não é anotado.
+    pub fn registrar_uso(&self) {
+        if let Some(u) = usuario_atual() {
+            if self.0.lock().expect("mutex do vault nunca deve ser envenenado").contains_key(&u) {
+                self.1.lock().expect("mutex do vault nunca deve ser envenenado").insert(u, std::time::Instant::now());
+            }
+        }
+    }
+
+    /// Há quanto tempo o cofre aberto de `usuario` não é usado; `None` se ele está trancado.
+    pub fn ocioso_ha(&self, usuario: &str) -> Option<std::time::Duration> {
+        if !self.0.lock().expect("mutex do vault nunca deve ser envenenado").contains_key(usuario) {
+            return None;
+        }
+        let mut uso = self.1.lock().expect("mutex do vault nunca deve ser envenenado");
+        Some(uso.entry(usuario.to_string()).or_insert_with(std::time::Instant::now).elapsed())
+    }
+
+    /// Só para testes: faz de conta que o último uso foi há `ha`.
+    #[cfg(test)]
+    pub fn fingir_ultimo_uso(&self, usuario: &str, ha: std::time::Duration) {
+        self.1.lock().expect("mutex do vault nunca deve ser envenenado").insert(usuario.to_string(), std::time::Instant::now() - ha);
+    }
+
+    /// Tranca o cofre de `usuario` (usado pelo trancamento por inatividade, fora do escopo de uma requisição).
+    pub fn trancar_usuario(&self, usuario: &str) {
+        self.0.lock().expect("mutex do vault nunca deve ser envenenado").remove(usuario);
+        self.1.lock().expect("mutex do vault nunca deve ser envenenado").remove(usuario);
     }
 
     /// O cofre do usuário do escopo atual está aberto?
@@ -189,7 +220,7 @@ impl VaultDb {
     /// Bloqueia só o cofre do usuário atual.
     pub fn trancar(&self) {
         if let Some(u) = usuario_atual() {
-            self.0.lock().expect("mutex do vault nunca deve ser envenenado").remove(&u);
+            self.trancar_usuario(&u);
         }
     }
 
@@ -245,6 +276,7 @@ impl VaultDb {
             tracing::warn!(de = atual, para = alvo, "ECOS_VAULT_MIGRAR_ATE: levando o esquema do Cofre para uma versão anterior");
             migrations().to_version(&mut conn, alvo)?;
         }
+        self.1.lock().expect("mutex do vault nunca deve ser envenenado").insert(usuario.clone(), std::time::Instant::now());
         self.0.lock().expect("mutex do vault nunca deve ser envenenado").insert(usuario, conn);
         Ok(())
     }

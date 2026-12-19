@@ -167,6 +167,7 @@ export function tituloDaRota(path: string): string {
       "pastas-arquivos": "Exibição e lixeira",
       organizacao: "Gerenciar pastas e tags",
       "pastas-trancadas": "Pastas trancadas",
+      claude: "Acesso do Claude",
       icones: "Ícones personalizados",
       privacidade: "Privacidade e redefinição",
       cofre: "Cofre",

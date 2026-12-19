@@ -70,6 +70,21 @@ function ExibicaoValores() {
 
 export type { Aba } from "./abas-cofre";
 export { ABAS_COFRE } from "./abas-cofre";
+
+const OPCOES_SERVIDOR = [1, 2, 4, 8, 24].map((h) => ({ valor: String(h), rotulo: h === 1 ? "1 hora" : `${h} horas` }));
+
+/** Trancamento no servidor: vale para o Cofre todo, em qualquer aparelho e também para o acesso do Claude. */
+function AutoBloqueioServidor() {
+  const [horas, setHoras] = useState<number | null>(null);
+  useEffect(() => { vault.preferencias.obter().then((p) => setHoras(p.auto_bloqueio_horas ?? 4)).catch(() => setHoras(null)); }, []);
+  if (horas === null) return null;
+  return (
+    <Linha titulo="Trancar no servidor sem uso" descricao="O servidor tranca o Cofre depois deste tempo sem ninguém usar (no app ou pelo Claude). Vale para todos os aparelhos.">
+      <SeletorEcos valor={String(horas)} ariaLabel="Trancar no servidor sem uso" classe="cofre-config-btn !w-[160px] !justify-between" alinhar="dir" larguraMin={160} opcoes={OPCOES_SERVIDOR}
+        onChange={(v) => { const n = Number(v); const antes = horas; setHoras(n); vault.preferencias.salvarAutoBloqueioHoras(n).catch(() => setHoras(antes)); }} />
+    </Linha>
+  );
+}
 type Estado = "carregando" | "desativado" | "ativar" | "bloqueado" | "aberto";
 
 /** Endereço do repositório do Ecos. Vazio enquanto ele não é publicado: a aba GitHub mostra o aviso em vez de um link quebrado. */
@@ -163,6 +178,7 @@ export function CofreConfigScreen({ aba }: { aba: Aba }) {
                 <Linha titulo="Bloquear por inatividade" descricao="O Cofre bloqueia sozinho depois deste tempo sem uso ou em segundo plano. Vale só neste aparelho.">
                   <SeletorEcos valor={String(autoBloqueio)} ariaLabel="Bloquear por inatividade" classe="cofre-config-btn !w-[160px] !justify-between" alinhar="dir" larguraMin={160} onChange={(v) => { const n = Number(v); setAutoBloqueio(n); salvarAutoBloqueioMin(n); }} opcoes={OPCOES_AUTO_BLOQUEIO} />
                 </Linha>
+                <AutoBloqueioServidor />
                 <SenhaLembrada />
                 <Linha titulo="Resetar o Cofre" descricao="Apagar tudo fica em Cofre › Privacidade e redefinição, com confirmação e backup de segurança." />
               </>}

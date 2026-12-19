@@ -91,6 +91,19 @@ fn rotas_oauth_publicas() -> Router<AppState> {
         .layer(RateLimitLayer::new(20, Duration::from_secs(60)))
 }
 
+/// Pedido de conexão do Claude (sem login: quem pede ainda não tem token). Criar pedido manda notificação, então o
+/// limite é rígido; consultar é o MCP esperando a aprovação a cada 2 s durante 2 minutos (~60 consultas).
+fn rotas_conexoes_publicas() -> Router<AppState> {
+    Router::new()
+        .route("/conexoes/pedido", post(crate::conexoes::pedir))
+        .layer(RateLimitLayer::new(10, Duration::from_secs(60)))
+        .merge(
+            Router::new()
+                .route("/conexoes/pedido/:id/token", post(crate::conexoes::consultar))
+                .layer(RateLimitLayer::new(120, Duration::from_secs(60))),
+        )
+}
+
 /// Senhas das pastas trancadas: tentar adivinhar (desbloquear, trocar, redefinir) leva o mesmo limite rígido do login.
 fn rotas_seguro_sensiveis() -> Router<AppState> {
     Router::new()
@@ -243,6 +256,16 @@ fn rotas_protegidas(state: AppState) -> Router<AppState> {
         .route("/seguro/config", patch(seguro::atualizar_config))
         .route("/seguro/pastas", post(seguro::trancar_pasta).delete(seguro::destrancar_pasta))
         .merge(rotas_seguro_sensiveis())
+        .route("/conexoes", get(crate::conexoes::listar))
+        .route("/conexoes/atual", get(crate::conexoes::atual))
+        .route("/conexoes/pendentes", get(crate::conexoes::pendentes))
+        .route("/conexoes/:id", delete(crate::conexoes::revogar))
+        .merge(
+            Router::new()
+                .route("/conexoes/pedido/:id/aprovar", post(crate::conexoes::aprovar))
+                .route("/conexoes/pedido/:id/negar", post(crate::conexoes::negar))
+                .layer(RateLimitLayer::new(20, Duration::from_secs(60))),
+        )
         .route("/vault/*resto", axum::routing::any(vault_proxy::encaminhar).layer(DefaultBodyLimit::max(vault_proxy::LIMITE_CORPO_BYTES)))
         .route_layer(from_fn_with_state(state, exigir_sessao))
 }
@@ -254,6 +277,7 @@ pub fn montar(state: AppState) -> Router {
         .route("/auth/logout", post(crate::auth::logout))
         .merge(rotas_auth_sensiveis())
         .merge(rotas_oauth_publicas())
+        .merge(rotas_conexoes_publicas())
         .merge(rotas_protegidas(state.clone()))
         .fallback(|| async {
             (axum::http::StatusCode::NOT_FOUND, axum::Json(serde_json::json!({

@@ -18,7 +18,16 @@ pub const ORDEM_CONTAS: &str = "ordem_contas";
 pub const ORDEM_CATEGORIAS: &str = "ordem_categorias";
 /// Esconde os valores monetários dos cards do Feed (fora do Cofre). Booleano, por pessoa; a ausência vale `false`.
 pub const OCULTAR_VALORES_FEED: &str = "ocultar_valores_feed";
-const CHAVES: [&str; 4] = [CONTA_PADRAO, ORDEM_CONTAS, ORDEM_CATEGORIAS, OCULTAR_VALORES_FEED];
+/// Horas sem uso até o Cofre trancar sozinho. É do cofre (do dono), não da pessoa: num Cofre de equipe vale para todos.
+pub const AUTO_BLOQUEIO_HORAS: &str = "auto_bloqueio_horas";
+pub const AUTO_BLOQUEIO_PADRAO_HORAS: u64 = 4;
+pub const AUTO_BLOQUEIO_OPCOES: [u64; 5] = [1, 2, 4, 8, 24];
+const CHAVES: [&str; 5] = [CONTA_PADRAO, ORDEM_CONTAS, ORDEM_CATEGORIAS, OCULTAR_VALORES_FEED, AUTO_BLOQUEIO_HORAS];
+
+/// Limite de inatividade do cofre de `dono`, em horas (padrão de 4h quando nunca foi escolhido ou o valor é inválido).
+pub(crate) fn auto_bloqueio_horas(conn: &Connection, dono: &str) -> rusqlite::Result<u64> {
+    Ok(ler(conn, dono, AUTO_BLOQUEIO_HORAS)?.and_then(|v| v.as_u64()).filter(|h| AUTO_BLOQUEIO_OPCOES.contains(h)).unwrap_or(AUTO_BLOQUEIO_PADRAO_HORAS))
+}
 const MAXIMO_ITENS: usize = 2000;
 
 /// Lê uma preferência de `usuario`; `None` quando nunca foi definida (ou o valor guardado não é JSON).
@@ -41,10 +50,12 @@ pub(crate) fn ordenar_por(itens: &mut [Value], ordem: &[String]) {
 
 pub async fn obter(State(state): State<AppState>) -> AppResult<Json<Value>> {
     let usuario = crate::db::autor_atual().unwrap_or_default();
+    let dono = crate::db::usuario_atual().unwrap_or_default();
     let resposta = state
         .db
         .with(move |conn| {
             Ok(serde_json::json!({
+                AUTO_BLOQUEIO_HORAS: auto_bloqueio_horas(conn, &dono)?,
                 CONTA_PADRAO: ler(conn, &usuario, CONTA_PADRAO)?.filter(|v| v.is_string()),
                 ORDEM_CONTAS: ler_ordem(conn, &usuario, ORDEM_CONTAS)?,
                 ORDEM_CATEGORIAS: ler_ordem(conn, &usuario, ORDEM_CATEGORIAS)?,
@@ -68,8 +79,13 @@ pub async fn salvar(State(state): State<AppState>, Path(chave): Path<String>, Js
     if !CHAVES.contains(&chave.as_str()) {
         return Err(invalido("preferência desconhecida"));
     }
-    let usuario = crate::db::autor_atual().unwrap_or_default();
-    let valor = if chave == CONTA_PADRAO {
+    let usuario = if chave == AUTO_BLOQUEIO_HORAS { crate::db::usuario_atual().unwrap_or_default() } else { crate::db::autor_atual().unwrap_or_default() };
+    let valor = if chave == AUTO_BLOQUEIO_HORAS {
+        match corpo.valor.as_u64() {
+            Some(h) if AUTO_BLOQUEIO_OPCOES.contains(&h) => Some(corpo.valor.clone()),
+            _ => return Err(invalido("o Cofre tranca sozinho depois de 1, 2, 4, 8 ou 24 horas sem uso")),
+        }
+    } else if chave == CONTA_PADRAO {
         match &corpo.valor {
             Value::Null => None,
             Value::String(id) if !id.is_empty() && id.len() <= 64 => Some(corpo.valor.clone()),

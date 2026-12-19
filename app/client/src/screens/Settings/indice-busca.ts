@@ -93,6 +93,7 @@ const INDICE: Record<string, Entrada[]> = {
     ["Anexos ao excluir", "lixeira arquivos"],
   ],
   [`${C}/organizacao`]: [["Pastas", "criar nova pasta subpasta renomear mover organizar espaço"], ["Tags", "etiquetas renomear mesclar excluir catálogo"]],
+  [`${C}/claude`]: [["Pedidos de conexão", "claude mcp aprovar código conectar ia assistente"], ["Conexões ativas", "revogar token acesso claude"]],
   [`${C}/pastas-trancadas`]: [["Senha-mestra", "pasta trancada cadeado senha segredo diário privado"], ["Trancar sozinha após", "tempo inatividade minutos"], ["Mostrar tarefas de pastas trancadas", "tarefa privada agenda hoje"]],
   [`${C}/icones`]: [["Ícones personalizados", "imagem logo png enviar upload pasta"]],
 

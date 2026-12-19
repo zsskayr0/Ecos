@@ -63,7 +63,19 @@ async fn escopo_de_usuario(State(state): State<AppState>, req: Request, next: Ne
     }
     let autor = req.headers().get(CABECALHO_AUTOR).and_then(|v| v.to_str().ok()).map(str::to_string).filter(|a| id_de_usuario_valido(a)).unwrap_or_else(|| usuario.clone());
     let inicio = std::time::Instant::now();
-    let mut response = USUARIO.scope(usuario, AUTOR.scope(autor, next.run(req))).await;
+    // Relógio do trancamento por inatividade: qualquer pedido conta como uso, menos a consulta de status
+    // (`GET /vault/config`), que as telas fazem sozinhas e manteria o Cofre aberto para sempre.
+    let conta_como_uso = !(req.method() == axum::http::Method::GET && req.uri().path() == "/vault/config");
+    let db = state.db.clone();
+    let mut response = USUARIO
+        .scope(usuario, AUTOR.scope(autor, async move {
+            let resposta = next.run(req).await;
+            if conta_como_uso {
+                db.registrar_uso();
+            }
+            resposta
+        }))
+        .await;
     tracing::info!(status = response.status().as_u16(), duracao_ms = inicio.elapsed().as_millis() as u64, "requisição do cofre concluída");
     response.headers_mut().insert(axum::http::header::CACHE_CONTROL, axum::http::HeaderValue::from_static("no-store, private"));
     response

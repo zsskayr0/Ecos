@@ -5,6 +5,7 @@ pub mod admin;
 pub mod auth;
 pub mod calendario;
 pub mod config;
+pub mod conexoes;
 pub mod conta;
 pub mod db;
 pub mod error;

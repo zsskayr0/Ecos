@@ -75,6 +75,7 @@ const TarefasConfigScreen = carregar(() => import("@/screens/Settings/TarefasCon
 const NotasConfigScreen = carregar(() => import("@/screens/Settings/NotasConfigScreen"), "NotasConfigScreen");
 const EditorConfigScreen = carregar(() => import("@/screens/Settings/EditorConfigScreen"), "EditorConfigScreen");
 const PastasArquivosScreen = carregar(() => import("@/screens/Settings/PastasArquivosScreen"), "PastasArquivosScreen");
+const AcessoClaudeScreen = carregar(() => import("@/screens/Settings/AcessoClaudeScreen"), "AcessoClaudeScreen");
 const PastasTrancadasScreen = carregar(() => import("@/screens/Settings/PastasTrancadasScreen"), "PastasTrancadasScreen");
 const IdiomaRegiaoScreen = carregar(() => import("@/screens/Settings/IdiomaRegiaoScreen"), "IdiomaRegiaoScreen");
 const AtalhosScreen = carregar(() => import("@/screens/Settings/AtalhosScreen"), "AtalhosScreen");
@@ -192,6 +193,7 @@ export const screenRoutes = (
       <Route path="editor" element={tela(EditorConfigScreen)} />
       <Route path="pastas-arquivos" element={tela(PastasArquivosScreen)} />
       <Route path="pastas-trancadas" element={tela(PastasTrancadasScreen)} />
+      <Route path="claude" element={tela(AcessoClaudeScreen)} />
       <Route path="idioma-regiao" element={tela(IdiomaRegiaoScreen)} />
       <Route path="atalhos" element={tela(AtalhosScreen)} />
       <Route path="organizacao" element={tela(OrganizationScreen, <SkeletonOrganizacao />)} />

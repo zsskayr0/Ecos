@@ -627,6 +627,21 @@ export const seguro = {
   tirarCadeado: (pasta: string) => del<SeguroEstado>("/seguro/pastas", { pasta }),
 };
 
+/** Pedido do Claude esperando aprovação (vive 2 minutos no servidor). */
+export interface PedidoConexao { id: string; origem: "pc" | "nuvem" | "outro"; nome: string; ip: string | null; criado_em: string; expira_em: string }
+/** Conexão aprovada que ainda vale. */
+export interface ConexaoAtiva { id: string; origem: "pc" | "nuvem" | "outro"; nome: string; criada_em: string; expira_em: string; ultimo_uso_em: string | null }
+
+/** Acesso do Claude (MCP) aprovado por aparelho: pedidos com código de 2 minutos e conexões de até 24h. */
+export const conexoesClaude = {
+  pendentes: () => get<{ items: PedidoConexao[]; validades_horas: number[] }>("/conexoes/pendentes"),
+  aprovar: (id: string, dados: { codigo: string; validade_horas: number; senha_cofre?: string }) =>
+    post<{ ok: true; conexao_id: string; expira_em: string; cofre: "destrancado" | null }>(`/conexoes/pedido/${encodeURIComponent(id)}/aprovar`, dados),
+  negar: (id: string) => post<{ ok: true }>(`/conexoes/pedido/${encodeURIComponent(id)}/negar`, {}),
+  ativas: () => get<{ items: ConexaoAtiva[] }>("/conexoes"),
+  revogar: (id: string) => del<{ ok: true }>(`/conexoes/${encodeURIComponent(id)}`),
+};
+
 export const avatarPerfil = {
   /** Sem `usuarioId`, a foto de quem está logado; com ele, a de outra pessoa. */
   obter: (usuarioId?: string) => reqBlob(usuarioId ? `/usuarios/${encodeURIComponent(usuarioId)}/avatar` : "/me/avatar"),
@@ -1664,7 +1679,7 @@ export const notificacoes = {
   registrarAparelho: (dados: { instalacao: string; nome?: string; push_endpoint: string | null }) => put<{ id: string; push_tipo: string }>("/notificacoes/aparelho", dados),
 };
 
-export type CategoriaNotificacao = "agenda" | "equipes" | "sync" | "cofre";
+export type CategoriaNotificacao = "agenda" | "equipes" | "sync" | "cofre" | "conexoes";
 export interface PreferenciaNotificacao { categoria: CategoriaNotificacao; caixa: boolean; push: boolean }
 
 // --- Vault / Cofre (section 11.14, via /vault/* proxy) ---------------------
@@ -1868,6 +1883,8 @@ export interface PreferenciasCofreApi {
   ordem_categorias: string[];
   /** Esconde os valores monetários do Feed (fora do Cofre). Quem aplica é o servidor. */
   ocultar_valores_feed: boolean;
+  /** Horas sem uso até o servidor trancar o Cofre sozinho (1, 2, 4, 8 ou 24; padrão 4). Vale para o Cofre todo. */
+  auto_bloqueio_horas?: number;
 }
 
 /** Estado de um ciclo de reajuste, calculado pelo servidor na leitura. */
@@ -2070,6 +2087,7 @@ export const vault = {
     obter: () => get<PreferenciasCofreApi>("/vault/preferencias"),
     salvar: (chave: "conta_padrao", valor: string | null) => put<{ ok: true }>(`/vault/preferencias/${chave}`, { valor }),
     salvarOcultarValoresFeed: (valor: boolean) => put<{ ok: true }>("/vault/preferencias/ocultar_valores_feed", { valor }),
+    salvarAutoBloqueioHoras: (valor: number) => put<{ ok: true }>("/vault/preferencias/auto_bloqueio_horas", { valor }),
     salvarOrdem: (chave: "ordem_contas" | "ordem_categorias", ids: string[]) => put<{ ok: true }>(`/vault/preferencias/${chave}`, { valor: ids }),
   },
   /** Cópias de segurança do Cofre (arquivos `.enc` cifrados no servidor; o conteúdo nunca sai por aqui). */

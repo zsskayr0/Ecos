@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { Bell, CloudUpload, CalendarClock, CalendarDays, DatabaseBackup, EyeOff, FolderCog, FolderTree, Info, Keyboard, Languages, ListChecks, Lock, Palette, PenLine, Rss, Server, Shapes, StickyNote, User, UserCog, Users, Workflow, type LucideIcon } from "lucide-react";
+import { Bell, Bot, CloudUpload, CalendarClock, CalendarDays, DatabaseBackup, EyeOff, FolderCog, FolderTree, Info, Keyboard, Languages, ListChecks, Lock, Palette, PenLine, Rss, Server, Shapes, StickyNote, User, UserCog, Users, Workflow, type LucideIcon } from "lucide-react";
 import { useIsDesktop } from "@/lib/use-viewport";
 import { useAuth } from "@/lib/auth-context";
 import { ABAS_COFRE } from "./abas-cofre";
@@ -25,6 +25,7 @@ function montarGrupos({ admin, desktop }: { admin: boolean; desktop: boolean }):
       { para: `${C}/rotina`, rotulo: "Rotina", Icone: CalendarClock },
       { para: `${C}/equipes`, rotulo: "Equipes", Icone: Users },
       { para: `${C}/conta`, rotulo: "Conta e dados", Icone: DatabaseBackup },
+      { para: `${C}/claude`, rotulo: "Acesso do Claude", Icone: Bot },
     ] },
     { titulo: "Aplicativo", abas: [
       { para: `${C}/aparencia`, rotulo: "Aparência", Icone: Palette },

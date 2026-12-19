@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { CalendarClock, RefreshCw, Smartphone, Users, Wallet } from "lucide-react";
+import { Bot, CalendarClock, RefreshCw, Smartphone, Users, Wallet } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Toggle } from "@/components/common/Toggle";
 import { notificacoes, type CategoriaNotificacao, type PreferenciaNotificacao } from "@/lib/api";
@@ -11,6 +11,7 @@ const CATEGORIAS: { id: CategoriaNotificacao; titulo: string; descricao: string;
   { id: "agenda", titulo: "Agenda e prazos", descricao: "Tarefa que vence hoje ou amanhã e tarefa que começa em 15 minutos.", Icone: CalendarClock },
   { id: "equipes", titulo: "Equipes", descricao: "Quando você entra numa equipe ou alguém entra pelo seu convite.", Icone: Users },
   { id: "sync", titulo: "Sincronização", descricao: "Problemas e retomada da sincronização do calendário.", Icone: RefreshCw },
+  { id: "conexoes", titulo: "Acesso do Claude", descricao: "Quando o Claude pede para se conectar ao seu Ecos. Sem este aviso, só dá para aprovar abrindo Configurações › Acesso do Claude.", Icone: Bot },
   { id: "cofre", titulo: "Cofre", descricao: "Avisos do Cofre. No celular aparecem sem valores nem nomes; o detalhe fica no app.", Icone: Wallet },
 ];
 
