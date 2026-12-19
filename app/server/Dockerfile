@@ -23,6 +23,8 @@ COPY app/server/Cargo.toml app/server/Cargo.toml
 COPY app/vault/Cargo.toml app/vault/Cargo.toml
 
 COPY crates/ecos-core crates/ecos-core
+# Membro do workspace: o cargo exige o manifesto, mesmo sem compilar o MCP aqui.
+COPY crates/ecos-mcp crates/ecos-mcp
 COPY app/server app/server
 COPY app/vault app/vault
 
