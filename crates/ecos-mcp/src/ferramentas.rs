@@ -455,25 +455,53 @@ impl Ecos {
         })
     }
 
-    #[tool(description = "Cofre: busca transações por texto, período, tipo, conta ou categoria.")]
+    #[tool(description = "Cofre: busca transações por texto (ignora acento e maiúscula, aceita erro de digitação), período, tipo, conta ou categoria.")]
     async fn buscar_transacoes(&self, Parameters(p): Parameters<BuscarTransacoes>) -> Saida {
-        let r = self
+        let espaco = p.espaco.as_deref();
+        let limite = p.limit.unwrap_or(50);
+        let texto = p.q.clone().unwrap_or_default();
+        if texto.trim().is_empty() {
+            let r = self
+                .cliente
+                .get_em(
+                    espaco,
+                    "/vault/transacoes",
+                    &[
+                        ("data_de", p.data_de.unwrap_or_default()),
+                        ("data_ate", p.data_ate.unwrap_or_default()),
+                        ("tipo", p.tipo.unwrap_or_default()),
+                        ("conta_id", p.conta_id.unwrap_or_default()),
+                        ("categoria_id", p.categoria_id.unwrap_or_default()),
+                        ("limit", limite.to_string()),
+                    ],
+                )
+                .await;
+            return saida(r, bonito);
+        }
+        // O Cofre só filtra por texto em /vault/busca (devolve ids por relevância); as transações vêm uma a uma.
+        let achados = match self
             .cliente
-            .get_em(
-                p.espaco.as_deref(),
-                "/vault/transacoes",
-                &[
-                    ("q", p.q.unwrap_or_default()),
-                    ("data_de", p.data_de.unwrap_or_default()),
-                    ("data_ate", p.data_ate.unwrap_or_default()),
-                    ("tipo", p.tipo.unwrap_or_default()),
-                    ("conta_id", p.conta_id.unwrap_or_default()),
-                    ("categoria_id", p.categoria_id.unwrap_or_default()),
-                    ("limit", p.limit.unwrap_or(50).to_string()),
-                ],
-            )
-            .await;
-        saida(r, bonito)
+            .get_em(espaco, "/vault/busca", &[("q", texto), ("data_de", p.data_de.clone().unwrap_or_default()), ("data_ate", p.data_ate.clone().unwrap_or_default()), ("limit", limite.clamp(1, 100).to_string())])
+            .await
+        {
+            Ok(v) => v,
+            Err(f) => return saida(Err(f), |_| String::new()),
+        };
+        let mut itens = Vec::new();
+        for achado in achados["items"].as_array().into_iter().flatten() {
+            let Some(id) = achado["id"].as_str() else { continue };
+            match self.cliente.get_em(espaco, &format!("/vault/transacoes/{id}"), &[]).await {
+                Ok(t) => {
+                    let confere = |campo: &str, esperado: &Option<String>| esperado.as_deref().filter(|e| !e.is_empty()).map_or(true, |e| t[campo].as_str() == Some(e));
+                    if confere("tipo", &p.tipo) && confere("conta_id", &p.conta_id) && confere("categoria_id", &p.categoria_id) {
+                        itens.push(t);
+                    }
+                }
+                Err(Falha::Aprovar(m)) => return Ok(m),
+                Err(Falha::Erro(_)) => {}
+            }
+        }
+        Ok(bonito(&json!({ "items": itens })))
     }
 
     #[tool(description = "Cofre: lista as contas (ids e nomes) para lançar na conta certa.")]
