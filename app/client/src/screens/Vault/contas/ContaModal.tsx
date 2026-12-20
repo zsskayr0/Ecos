@@ -49,7 +49,7 @@ export function ContaModal({ conta, contas, banco, onClose, onSaved }: { conta?:
   const nomeRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    const tecla = (e: KeyboardEvent) => { if (e.key === "Escape") fechar(); };
+    const tecla = (e: KeyboardEvent) => { if (e.key === "Escape") fecharSeLivre(); };
     window.addEventListener("keydown", tecla);
     return () => window.removeEventListener("keydown", tecla);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -63,6 +63,10 @@ export function ContaModal({ conta, contas, banco, onClose, onSaved }: { conta?:
     try { localStorage.setItem(CHAVE_MODO_BANCOS, m); } catch { /* vale só nesta sessão */ }
   }
 
+  // Esc e clique no fundo não fecham no meio de um salvamento: o resultado (e um eventual erro) ficaria sem ser visto.
+  const ocupadoRef = useRef(ocupado);
+  ocupadoRef.current = ocupado;
+  function fecharSeLivre() { if (!ocupadoRef.current) fechar(); }
   function fechar() {
     setSaindo(true);
     window.setTimeout(onClose, 160);
@@ -152,7 +156,7 @@ export function ContaModal({ conta, contas, banco, onClose, onSaved }: { conta?:
 
   return (
     <div className="cofre-cats-modal" data-saindo={saindo || undefined}>
-      <div className="cofre-cats-backdrop" onClick={fechar} />
+      <div className="cofre-cats-backdrop" onClick={fecharSeLivre} />
       <form className="cofre-card cofre-cats-dialog cofre-contas-dialog" role="dialog" aria-modal="true" aria-label={conta ? "Editar conta" : "Nova conta"} onSubmit={(e) => { e.preventDefault(); void salvar(); }}>
         <header>
           <SeloConta nome={nome.trim() || "?"} cor={cor} tipo={tipo} codigoBanco={codigo || null} sigla={escolhido === PERSONALIZADO ? sigla : null} tamanho="lg" />

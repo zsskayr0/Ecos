@@ -15,6 +15,7 @@ import { ComprovantesDaTransacao } from "./comprovantes/ComprovantesDaTransacao"
 import { useCategoriasDeLucros } from "./fechamento/useCategoriasDeLucros";
 import { useListaDeLancamentos, useResumoDaLista } from "@/lib/lista-lancamentos";
 import { BarraSlide } from "./BarraSlide";
+import { useConfirmar } from "@/components/common/useConfirmar";
 
 const CHAVE_SLIDE = "ecos:cofre:modo-slide";
 const lerSlide = () => { try { return localStorage.getItem(CHAVE_SLIDE) === "1"; } catch { return false; } };
@@ -66,13 +67,21 @@ export function EditorDeLancamento({ id: idDaRota, aoSalvar, aoExcluir, aoFechar
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [bloqueio, setBloqueio] = useState<BloqueioPendente | null>(null);
+  const { confirmar: perguntarAntes, dialogo: dialogoDescarte } = useConfirmar();
+  // Pagador/recebedor gravado cujo nome não veio (a lista falhou ou não o trouxe): com o campo vazio, salvar mantém o vínculo.
+  const beneficiarioSemNome = useRef<string | null>(null);
 
   useEffect(() => {
     if (!id) { setNaoEncontrada(true); return; }
     setNaoEncontrada(false);
     if (!slide) setTx(null);
+    // Só a resposta do lançamento pedido por último vale: no Modo Slide, a de um anterior pode chegar depois.
+    let vivo = true;
     Promise.all([vault.transacoes.obter(id), vault.beneficiarios.listar().catch(() => [])])
       .then(([t, bens]) => {
+        if (!vivo) return;
+        const nomeBeneficiario = bens.find((b) => b.id === t.beneficiario_id)?.nome ?? "";
+        beneficiarioSemNome.current = t.beneficiario_id && !nomeBeneficiario ? t.beneficiario_id : null;
         setTx(t);
         const carregado: CapturaDraft = {
           ...DRAFT_VAZIO,
@@ -82,7 +91,7 @@ export function EditorDeLancamento({ id: idDaRota, aoSalvar, aoExcluir, aoFechar
           categoriaId: t.categoria_id,
           contaId: t.conta_id,
           formaPagamento: (t.forma_pagamento as FormaPagamento | null) ?? null,
-          beneficiarioNome: bens.find((b) => b.id === t.beneficiario_id)?.nome ?? "",
+          beneficiarioNome: nomeBeneficiario,
           statusTransacao: t.status,
           dataTransacao: t.data,
           observacoesTransacao: t.observacoes ?? "",
@@ -91,7 +100,8 @@ export function EditorDeLancamento({ id: idDaRota, aoSalvar, aoExcluir, aoFechar
         setDraft(carregado);
         setPendente(null);
       })
-      .catch(() => setNaoEncontrada(true));
+      .catch(() => { if (vivo) setNaoEncontrada(true); });
+    return () => { vivo = false; };
   }, [id]);
 
   const visiveis = lista.filter((i) => !excluidos.has(i));
@@ -140,11 +150,12 @@ export function EditorDeLancamento({ id: idDaRota, aoSalvar, aoExcluir, aoFechar
   }
 
   async function salvar(avancar = true): Promise<boolean> {
-    if (!id || !tx) return false;
+    // Enquanto o próximo lançamento carrega (Modo Slide), a tela ainda mostra o anterior: não grava um por cima do outro.
+    if (!id || !tx || tx.id !== id) return false;
     setSalvando(true);
     setErro(null);
     try {
-      let beneficiarioId: string | undefined;
+      let beneficiarioId: string | undefined = beneficiarioSemNome.current ?? undefined;
       if (draft.beneficiarioNome.trim()) {
         const b = await vault.beneficiarios.criarOuEncontrar({ nome: draft.beneficiarioNome.trim() });
         beneficiarioId = b.id;
@@ -203,7 +214,7 @@ export function EditorDeLancamento({ id: idDaRota, aoSalvar, aoExcluir, aoFechar
   }
 
   async function excluir() {
-    if (!id) return;
+    if (!id || !tx || tx.id !== id) return;
     setSalvando(true);
     try {
       await vault.transacoes.excluir(id);
@@ -220,6 +231,12 @@ export function EditorDeLancamento({ id: idDaRota, aoSalvar, aoExcluir, aoFechar
       setErro(e instanceof ApiError ? e.message : "Não foi possível apagar.");
       setSalvando(false);
     }
+  }
+
+  async function fecharComCuidado() {
+    if (salvando) return;
+    if (sujo && !(await perguntarAntes({ title: "Descartar as alterações?", description: "O que você mudou neste lançamento ainda não foi salvo.", confirmLabel: "Descartar" }))) return;
+    aoFechar();
   }
 
   if (naoEncontrada || !tx) {
@@ -239,6 +256,7 @@ export function EditorDeLancamento({ id: idDaRota, aoSalvar, aoExcluir, aoFechar
     <div ref={raiz} data-modo-slide={slide || undefined} className={aninhado ? "cofre-capture-scope" : "cofre-app cofre-capture-scope"}>
       {bloqueio && <BloqueioReajuste bloqueio={bloqueio} onClose={() => setBloqueio(null)} />}
       <BloqueioGlobal aoResolver={notificar} />
+      {dialogoDescarte}
       {enviando && <div className="cofre-envio-backdrop" role="dialog" aria-modal="true" aria-label="Enviar para outra equipe" onMouseDown={(e) => { if (e.target === e.currentTarget && !enviando.ocupado) setEnviando(null); }}>
         <div className="cofre-envio-card">
           <h2>Enviar para outra equipe</h2>
@@ -252,7 +270,7 @@ export function EditorDeLancamento({ id: idDaRota, aoSalvar, aoExcluir, aoFechar
         draft={draft}
         setDraft={setDraft}
         onSalvar={() => { void salvar(); }}
-        onFechar={aoFechar}
+        onFechar={() => { void fecharComCuidado(); }}
         transacaoId={tx.id}
         aoAnexarColado={notificar}
         modoSlide={aninhado ? undefined : { ativo: slide, alternar: alternarSlide }}

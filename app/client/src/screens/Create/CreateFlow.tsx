@@ -155,6 +155,17 @@ function payloadReal(tipo: "nota" | "tarefa", draft: CapturaDraft, espaco: strin
   };
 }
 
+/**
+ * O mesmo conteúdo, para o PATCH do item que o autosave já criou. No servidor, campo ausente significa "não mexe":
+ * o que a pessoa limpou depois (descrição, data, horário, pasta) precisa ir explícito, senão o valor antigo ficava
+ * gravado com o aviso "Salvo" na tela.
+ */
+function payloadDeAtualizacao(tipo: "nota" | "tarefa", draft: CapturaDraft, espaco: string): Record<string, unknown> {
+  const dados = payloadReal(tipo, draft, espaco);
+  if (tipo === "nota") return { ...dados, pasta: draft.pastaNota ?? "" };
+  return { ...dados, corpo: draft.corpo.trim(), scheduled_at: scheduledAtReal(draft) ?? null, due_date: draft.dataTarefa || null, pasta: draft.pastaTarefa ?? "" };
+}
+
 export function CreateFlow({ embedded = false, onTitleChange, pastaContexto, contextoDesktop }: {
   embedded?: boolean;
   onTitleChange?: (title: string) => void;
@@ -398,7 +409,7 @@ export function CreateFlow({ embedded = false, onTitleChange, pastaContexto, con
       } else if (tipo === "nota") {
         const dados = payloadReal("nota", draft, draft.espacoNota ?? espacoAtivo);
         const jaCriada = itemCriadoRef.current?.tipo === "nota" ? itemCriadoRef.current : null;
-        if (jaCriada) await notas.atualizar(jaCriada.id, dados);
+        if (jaCriada) await notas.atualizar(jaCriada.id, payloadDeAtualizacao("nota", draft, draft.espacoNota ?? espacoAtivo));
         else {
           const criado = await notas.criar({ ...(dados as { titulo: string; corpo?: string; pasta?: string; tags?: string[] }), titulo: tituloParaCriar(String(dados.titulo ?? ""), String(dados.corpo ?? "")) });
           if (sessao === sessaoCaptura.current) setItemCriado({ tipo: "nota", id: criado.id });
@@ -406,7 +417,7 @@ export function CreateFlow({ embedded = false, onTitleChange, pastaContexto, con
       } else {
         const dados = payloadReal("tarefa", draft, draft.espacoTarefa ?? espacoAtivo);
         const jaCriada = itemCriadoRef.current?.tipo === "tarefa" ? itemCriadoRef.current : null;
-        if (jaCriada) await tarefas.atualizar(jaCriada.id, dados);
+        if (jaCriada) await tarefas.atualizar(jaCriada.id, payloadDeAtualizacao("tarefa", draft, draft.espacoTarefa ?? espacoAtivo));
         else {
           const criado = await tarefas.criar({ ...(dados as unknown as Parameters<typeof tarefas.criar>[0]), titulo: tituloParaCriar(String(dados.titulo ?? ""), String(dados.corpo ?? "")) });
           if (sessao === sessaoCaptura.current) setItemCriado({ tipo: "tarefa", id: criado.id });

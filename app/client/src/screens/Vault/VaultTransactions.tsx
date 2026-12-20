@@ -4,6 +4,7 @@ import { ArrowDown, ArrowDownLeft, ArrowUp, ArrowUpRight, Check, ChevronDown, Co
 import { bloqueioDeMensalidade, financeiro, vault, type CategoriaApi, type ContaApi, type FormaPagamentoApi, type TransacaoApi } from "@/lib/api";
 import { BloqueioReajuste, type BloqueioPendente } from "./mensalidades/BloqueioReajuste";
 import { formatMoeda, isoDoSqlite } from "@/lib/format";
+import { centavosDoCampo } from "./recorrencias/ocorrencias";
 import { sequenciaExportacao } from "@/lib/sequencia-exportacao";
 import { publicarListaDeLancamentos } from "@/lib/lista-lancamentos";
 import { casaBusca } from "@/lib/texto-busca";
@@ -264,8 +265,11 @@ export function VaultTransactions({ recarregar, periodo, period, onPeriodChange,
   async function mais() {
     if (!cursor) return;
     setOcupado(true);
+    const chaveDoPedido = chave;
     try {
       const r = await vault.transacoes.listar({ ...params, cursor });
+      // O período ou o filtro mudou enquanto a página vinha: ela é da lista antiga e não entra na nova.
+      if (chaveAnterior.current !== chaveDoPedido) return;
       setRows((old) => [...old, ...r.items]);
       setCursor(r.next_cursor);
     } catch (e) { setErro((e as Error).message); } finally { setOcupado(false); }
@@ -278,6 +282,8 @@ export function VaultTransactions({ recarregar, periodo, period, onPeriodChange,
     setFeedback("");
     let feitas = 0;
     const falhas: string[] = [];
+    const comFalha: string[] = [];
+    try {
     for (const t of alvos) {
       try {
         await vault.transacoes.atualizar(t.id, {
@@ -287,15 +293,15 @@ export function VaultTransactions({ recarregar, periodo, period, onPeriodChange,
           status: t.status, observacoes: t.observacoes ?? undefined,
         });
         feitas++;
-      } catch (e) { falhas.push(`${t.descricao}: ${(e as Error).message}`); }
+      } catch (e) { falhas.push(`${t.descricao}: ${(e as Error).message}`); comFalha.push(t.id); }
     }
     if (falhas.length) setErro(falhas.join("; "));
     if (feitas) setFeedback(`${feitas} lançamento${feitas > 1 ? "s" : ""} editado${feitas > 1 ? "s" : ""}.`);
-    setEditando(false);
-    sairDaSelecao();
-    setVersao((v) => v + 1);
-    atualizar();
-    setOcupado(false);
+    // Com falha, o painel fica aberto e só os que não foram editados continuam marcados, para tentar de novo sem refazer tudo.
+    if (comFalha.length) setSelecionados(comFalha);
+    else { setEditando(false); sairDaSelecao(); }
+    if (feitas) { setVersao((v) => v + 1); atualizar(); }
+    } finally { setOcupado(false); }
   }
 
   /** Abre o diálogo de impressão do sistema com os selecionados; ali se escolhe "Salvar como PDF". */
@@ -578,8 +584,10 @@ function EdicaoEmBloco({ total, pagadores, contas, categorias, formas, ocupado, 
 }) {
   const [m, setM] = useState({ beneficiario_id: "", conta_id: "", categoria_id: "", forma_pagamento: "", valor: "", data: "" });
   const mudar = (campo: keyof typeof m) => (e: { target: { value: string } }) => setM((o) => ({ ...o, [campo]: e.target.value }));
-  const centavos = m.valor.trim() ? Math.round(Number(m.valor.replace(/\./g, "").replace(",", ".")) * 100) : undefined;
-  const valorInvalido = centavos !== undefined && (!Number.isFinite(centavos) || centavos <= 0);
+  // Só o formato brasileiro ("1.234,56"): "1500.00" não vira R$ 150.000,00 aplicado a todos os marcados, fica inválido.
+  const lido = m.valor.trim() ? centavosDoCampo(m.valor) : undefined;
+  const centavos = lido ?? undefined;
+  const valorInvalido = lido === null;
   const vazio = !m.beneficiario_id && !m.conta_id && !m.categoria_id && !m.forma_pagamento && centavos === undefined && !m.data;
   const salvar = () => aoSalvar({
     ...(m.beneficiario_id ? { beneficiario_id: m.beneficiario_id } : {}), ...(m.conta_id ? { conta_id: m.conta_id } : {}),

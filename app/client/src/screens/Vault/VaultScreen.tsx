@@ -105,6 +105,10 @@ function VaultScreenDoEspaco({ voltar, embedded = false }: {
     useEffect(() => { let v = true; void lembrarSenhaSuportado().then((ok) => { if (v) setPodeLembrar(ok); }); return () => { v = false; }; }, []);
     /** Última verificação falhou por falta de conexão: ao voltar, o Cofre já destrancado reabre sozinho. */
     const semConexaoRef = useRef(false);
+    // Checagem que falha com o Cofre já aberto: avisa e mantém a tela (desmontar apagaria o formulário em edição).
+    const [semRede, setSemRede] = useState(false);
+    const faseRef = useRef(fase);
+    faseRef.current = fase;
     const ultimaTentativa = useRef(0);
     const tentando = useRef(false);
     // Onde cada leitura pede biometria (Android), quem cancela não deve ser perguntado de novo a cada foco/30 s: só pelo botão.
@@ -174,6 +178,7 @@ function VaultScreenDoEspaco({ voltar, embedded = false }: {
                 else if (inicial || semConexaoRef.current)
                     setFase("aberto");
                 semConexaoRef.current = false;
+                setSemRede(false);
             }
             catch (e) {
                 if (vivo && atual === geracao) {
@@ -182,6 +187,10 @@ function VaultScreenDoEspaco({ voltar, embedded = false }: {
                     // é falta de conexão: nunca cai na tela de senha, que não consegue destrancar sem servidor.
                     const semServidor = !(e instanceof ApiError) || e.code === "CONEXAO_INDISPONIVEL" || e.status === 0 || e.status >= 500 || navigator.onLine === false;
                     if (semServidor) {
+                        if (faseRef.current === "aberto") {
+                            setSemRede(true);
+                            return;
+                        }
                         semConexaoRef.current = true;
                         setErro("");
                         setFase("sem_conexao");
@@ -243,6 +252,7 @@ function VaultScreenDoEspaco({ voltar, embedded = false }: {
         {embedded && <SoltarNoCofre alvo={raizRef}/>}
         {!embedded&&<Topbar cofre={{ voltar, trancar: fase === "aberto" ? () => void bloquear() : undefined }}/>}
         {erro && <p role="alert" className="cofre-notice">{erro}</p>}
+        {semRede && fase === "aberto" && <p role="status" className="cofre-notice">Sem conexão com o servidor. O que está aberto continua na tela, mas nada é salvo até a conexão voltar.</p>}
         {fase !== "aberto" && esperando > 0 && <p role="status" className="cofre-notice">{esperando === 1 ? "1 comprovante está esperando" : `${esperando} comprovantes estão esperando`}: desbloqueie o Cofre para guardar. Se você sair antes, compartilhe de novo.</p>}
         {fase === "aberto" ? <><VaultWorkspace/>{!embedded&&<>{!rotaAtual.startsWith("/cofre/transacao")&&!rotaAtual.startsWith("/cofre/comprovantes")&&<Fab/>}<CreateFlow/><BuscaRapida/><Drawer/></>}</> : fase === "carregando" ? <p className="p-8" role="status">Verificando Cofre…</p> : fase === "sem_conexao" ? <div role="alert" className="cofre-error-card"><span className="cofre-error-icon"><CloudOff size={25}/></span><h2>Sem conexão com o servidor</h2><p>Não foi possível falar com o servidor Ecos, então não sei se o Cofre está aberto ou bloqueado. Seus dados não foram alterados. Verifique a conexão e tente de novo.</p><div><button className="cofre-solid" onClick={() => { setFase("carregando"); setVersao(v => v + 1); }}><RefreshCw size={15}/>Tentar novamente</button><button className="cofre-secondary" onClick={voltar}><ArrowLeft size={15}/>Sair do Cofre</button></div></div> : fase === "desativado" ? <p className="p-8">Ative o módulo Cofre nas configurações do Ecos e no servidor.</p> : <VaultLockScreen equipe={nomeEquipe} onVoltar={voltar} seletorEquipe={<TrocaDeEquipe/>} primeiraVez={fase === "ativar"} permitirLembrar={podeLembrar} onBiometria={temLembrada && lembradaExigeConfirmacao() ? destrancarComLembrada : undefined} onSubmeter={async (senha,lembrar)=>{if(fase === "ativar")await vault.ativar(senha);else await vault.desbloquear(senha);if(chave){limparBloqueioManual(chave);if(lembrar)await lembrarSenha(chave,senha);}setErro("");setVersao(v=>v+1);}}/>}
     </div>;

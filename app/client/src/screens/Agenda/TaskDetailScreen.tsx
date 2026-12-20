@@ -33,8 +33,11 @@ import { AcoesFocusContext, AcoesEsquerdaFocusContext, AcoesJanelaContext, Fecha
 import { mensagemDeErro } from "@/lib/erros";
 const chaveRascunho = (id: string) => `ecos.task-draft.v1:${id}`;
 function lerRascunho(id: string): TaskFields | null { try { const draft = JSON.parse(localStorage.getItem(chaveRascunho(id)) ?? "null"); return draft && typeof draft.titulo === "string" ? draft as TaskFields : null; } catch { return null; } }
-function guardarRascunho(id: string, value: TaskFields) { try { localStorage.setItem(chaveRascunho(id), JSON.stringify(value)); } catch { /* cache indisponível */ } }
-function removerRascunho(id: string) { try { localStorage.removeItem(chaveRascunho(id)); } catch { /* cache indisponível */ } }
+// Quando o rascunho foi escrito (relógio do aparelho), numa chave ao lado: serve para saber se a tarefa mudou no servidor depois dele.
+const chaveRascunhoEm = (id: string) => `${chaveRascunho(id)}:em`;
+function lerRascunhoEm(id: string): number | null { try { const ms = Date.parse(localStorage.getItem(chaveRascunhoEm(id)) ?? ""); return Number.isFinite(ms) ? ms : null; } catch { return null; } }
+function guardarRascunho(id: string, value: TaskFields) { try { localStorage.setItem(chaveRascunho(id), JSON.stringify(value)); localStorage.setItem(chaveRascunhoEm(id), new Date().toISOString()); } catch { /* cache indisponível */ } }
+function removerRascunho(id: string) { try { localStorage.removeItem(chaveRascunho(id)); localStorage.removeItem(chaveRascunhoEm(id)); } catch { /* cache indisponível */ } }
 function iguais(a: TaskFields, b: TaskFields) { return JSON.stringify(a) === JSON.stringify(b); }
 function payload(value: TaskFields) { return { titulo: value.titulo.trim(), prioridade: value.prioridade, scheduled_at: taskScheduledAt(value.data, value.horario), due_date: value.data || null, duration_min: value.duracao, corpo: value.corpo, tags: taskTags(value.tags, value.corpo), pasta: value.pasta ?? "", espaco: value.espaco, subtarefas: value.subtarefas }; }
 
@@ -102,7 +105,12 @@ export function TaskDetailScreen() {
       if (!active) return;
       const original = taskFromDetail(t);
       const rascunho = lerRascunho(id);
-      setTarefa(t); setSalvo(original); setValue(rascunho ?? original);
+      // Rascunho mais velho que a última alteração no servidor (a tarefa foi editada em outro aparelho depois): entrar com ele
+      // regravaria todos os campos antigos por cima, sem aviso. Vale o servidor, e o rascunho fica oferecido no aviso.
+      const rascunhoEm = lerRascunhoEm(id), servidorEm = Date.parse(t.atualizado_em ?? "");
+      const superado = !!rascunho && rascunhoEm !== null && Number.isFinite(servidorEm) && servidorEm > rascunhoEm && !iguais(rascunho, original);
+      setTarefa(t); setSalvo(original); setValue(superado ? original : rascunho ?? original);
+      if (superado && rascunho) avisar("Esta tarefa mudou em outro lugar depois do rascunho deste aparelho.", "neutro", { rotulo: "Usar meu rascunho", aoClicar: () => setValue(rascunho) });
     }).catch((e) => {
       if (!active) return;
       if (e instanceof ApiError && e.status === 404) setNaoEncontrada(true);
@@ -156,8 +164,12 @@ export function TaskDetailScreen() {
     return () => { window.clearTimeout(timer); window.removeEventListener("pagehide", aoSair); };
   }, [id, tarefa, sujo, value, sincronizar]);
 
+  // Trava de verdade (o estado sozinho não segura dois toques no mesmo quadro): sem ela, o toque duplo em Concluir
+  // mandava "concluída" e logo "pendente", e a tarefa terminava pendente.
+  const statusEmCurso = useRef(false);
   async function alternarStatus() {
-    if (!id || !tarefa || atualizandoStatus) return;
+    if (!id || !tarefa || atualizandoStatus || statusEmCurso.current) return;
+    statusEmCurso.current = true; setAtualizandoStatus(true);
     const status = tarefa.status === "concluida" ? "pendente" : "concluida";
     const anterior = tarefa;
     setErro(null);
@@ -166,21 +178,25 @@ export function TaskDetailScreen() {
     setTarefa((t) => t ? { ...t, status, concluida_em: status === "concluida" ? new Date().toISOString() : null } : t);
     if (status === "concluida") fecharDocumento?.();
     try { await sincronizar().catch(() => undefined); await tarefas.atualizarStatus(id, status); notificar(); }
-    catch (e) { reverter(); setTarefa(anterior); setErro(mensagemDeErro(e, "Não foi possível atualizar o status.")); }
+    // O aviso vai por toast: ao concluir, a janela já fechou e o erro desta tela não seria visto.
+    catch (e) { reverter(); setTarefa(anterior); const msg = mensagemDeErro(e, "Não foi possível atualizar o status."); setErro(msg); avisar(msg, "erro"); }
+    finally { statusEmCurso.current = false; setAtualizandoStatus(false); }
   }
   /** Arquivar = "não farei": a tarefa sai das listas operacionais sem ser apagada. Arquivada, o mesmo botão desarquiva. */
   async function alternarArquivada() {
-    if (!id || !tarefa || atualizandoStatus) return;
-    // Otimista: o texto pendente sincroniza em paralelo, sem segurar a tela.
-    void sincronizar();
+    if (!id || !tarefa || atualizandoStatus || statusEmCurso.current) return;
+    statusEmCurso.current = true; setAtualizandoStatus(true);
     const status = tarefa.status === "arquivada" ? "pendente" : "arquivada";
     const anterior = tarefa;
     setErro(null);
     const reverter = definirStatusOtimista([id], status);
     setTarefa((t) => t ? { ...t, status, concluida_em: null } : t);
     if (status === "arquivada") fecharDocumento?.();
-    try { await tarefas.atualizarStatus(id, status); notificar(); }
-    catch (e) { reverter(); setTarefa(anterior); setErro(mensagemDeErro(e, "Não foi possível arquivar a tarefa.")); }
+    // O texto pendente vai antes do status (a tela já mudou, otimista): os dois regravam o mesmo arquivo e, em paralelo,
+    // um desfazia o outro (a tarefa voltava a pendente ou o texto se perdia).
+    try { await sincronizar().catch(() => undefined); await tarefas.atualizarStatus(id, status); notificar(); }
+    catch (e) { reverter(); setTarefa(anterior); const msg = mensagemDeErro(e, "Não foi possível arquivar a tarefa."); setErro(msg); avisar(msg, "erro"); }
+    finally { statusEmCurso.current = false; setAtualizandoStatus(false); }
   }
   /** A série mudou no servidor (regra, pausa, pulo...): recarrega só o que ela afeta, sem perder o que está sendo digitado. */
   async function recarregarSerie() {

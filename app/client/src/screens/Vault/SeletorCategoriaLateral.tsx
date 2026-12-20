@@ -5,6 +5,7 @@ import type { CategoriaApi } from "@/lib/api";
 import { PainelJanelaContext } from "@/lib/documento-popup";
 import { montarHierarquia } from "@/lib/categorias-hierarquia";
 import { casaBusca } from "@/lib/texto-busca";
+import { avisar } from "@/lib/toast";
 import { CategoriaIcone } from "./categorias/icone";
 import "./categorias/categorias.css";
 
@@ -153,7 +154,7 @@ export function SeletorCategoriaLateral(props: Props) {
           {raizes.length === 0 && <li className="cofre-catdrawer-vazio">Nenhuma categoria encontrada{buscando ? ` para “${busca.trim()}”` : ""}.</li>}
         </ul>
         {onCriar && (
-          <form className="cofre-catdrawer-nova" onSubmit={(e) => { e.preventDefault(); const nome = novo.trim(); if (!nome || criando) return; setCriando(true); onCriar(nome).then(() => { setNovo(""); if (!props.multiplo) onClose(); }).catch(() => {}).finally(() => setCriando(false)); }}>
+          <form className="cofre-catdrawer-nova" onSubmit={(e) => { e.preventDefault(); const nome = novo.trim(); if (!nome || criando) return; setCriando(true); onCriar(nome).then(() => { setNovo(""); if (!props.multiplo) onClose(); }).catch((erro: unknown) => avisar(erro instanceof Error && erro.message ? erro.message : "Não foi possível criar a categoria.", "erro")).finally(() => setCriando(false)); }}>
             <input value={novo} onChange={(e) => setNovo(e.target.value)} placeholder="Nova categoria…" aria-label="Nome da nova categoria" maxLength={40} />
             <button type="submit" disabled={criando || !novo.trim()} aria-label="Criar categoria"><Plus size={14} /></button>
           </form>

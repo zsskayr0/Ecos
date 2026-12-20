@@ -55,6 +55,10 @@ export function TransactionForm({draft,setDraft,onSalvar,onFechar,salvando,eyebr
     finally{setColando(false);}
   }
   const [confirmandoExcluir,setConfirmandoExcluir]=useState(false);
+  // Modo Slide troca o lançamento sem desmontar o formulário: a pergunta de apagar não pode ficar armada para o seguinte.
+  useEffect(()=>{setConfirmandoExcluir(false);},[transacaoId]);
+  // Salvar roda depois da animação: usa o onSalvar mais novo, para não gravar o rascunho de antes de um ajuste feito nesse intervalo.
+  const onSalvarRef=useRef(onSalvar);onSalvarRef.current=onSalvar;
   // No celular o lançamento ganha o desenho de um documento (como a nota existente): seta de voltar, descrição como título, campos corridos.
   const [movel,setMovel]=useState(()=>window.matchMedia("(max-width:700px)").matches),[menuMais,setMenuMais]=useState(false);
   useEffect(()=>{const q=window.matchMedia("(max-width:700px)"),f=()=>setMovel(q.matches);q.addEventListener("change",f);return()=>q.removeEventListener("change",f);},[]);
@@ -70,7 +74,7 @@ export function TransactionForm({draft,setDraft,onSalvar,onFechar,salvando,eyebr
   function mudarData(data:string){setDraft(d=>({...d,dataTransacao:data,...(data>hojeISO?{statusTransacao:"pendente" as const}:{})}));}
   useEffect(()=>{if(futuro&&draft.statusTransacao==="efetivada")setDraft(d=>({...d,statusTransacao:"pendente"}));},[futuro]); // eslint-disable-line react-hooks/exhaustive-deps
   const [lancando,setLancando]=useState(false),pode=!!draft.texto.trim()&&draft.valorCentavos>0&&!formaExcluida;
-  function lancar(){if(lancando||salvando||!pode)return;if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){onSalvar();return;}setLancando(true);window.setTimeout(()=>{onSalvar();setLancando(false);},780);}
+  function lancar(){if(lancando||salvando||!pode)return;if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){onSalvar();return;}setLancando(true);window.setTimeout(()=>{onSalvarRef.current();setLancando(false);},780);}
   const valor=draft.valorCentavos>0?`${draft.tipoTransacao==="entrada"?"+":"−"}${formatMoeda(draft.valorCentavos)}`:"";
   async function adicionarCategoria(nome:string){const criada=await vault.categorias.criar({nome,tipo:draft.tipoTransacao,cor:draft.tipoTransacao==="entrada"?"#86d7ad":"#f29a9f",icone:draft.tipoTransacao==="entrada"?"TrendingUp":"ShoppingBag"});const lista=await vault.categorias.listar();setCategorias(lista);setDraft(d=>({...d,categoriaId:criada.id}));}
   return <form className="cofre-launch-form" data-doc={movel||undefined} onSubmit={e=>{e.preventDefault();lancar();}}>

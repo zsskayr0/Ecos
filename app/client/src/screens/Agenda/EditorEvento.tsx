@@ -5,6 +5,7 @@ import { AlertTriangle, CalendarPlus, Clock, Cloud, Link2, Lock, MapPin, Network
 import { DatePicker } from "@/components/common/DatePicker";
 import { TimePicker } from "@/components/common/TimePicker";
 import { PaletaCores } from "@/components/common/PaletaCores";
+import { useConfirmar } from "@/components/common/useConfirmar";
 import { formatDuracao } from "@/lib/format";
 import { paraTriplete } from "@/lib/cor";
 import type { CategoriaEvento, EventoVinculo } from "@/lib/api";
@@ -198,6 +199,11 @@ export function EditorEvento({ dia, evento, categorias, eventos = [], passoMin =
   const [erro, setErro] = useState<string | null>(null);
   const [tremer, setTremer] = useState(0);
   const campoTitulo = useRef<HTMLInputElement>(null);
+  const { confirmar: perguntarAntes, dialogo: dialogoDescarte, aberto: perguntando } = useConfirmar();
+  // O que o formulário tinha ao abrir: fechar (Esc, clique fora, X, Cancelar) com algo diferente disso pergunta antes de jogar fora.
+  const assinatura = JSON.stringify([titulo, data, diaInteiro, inicio, duracao, corPropria, categoriaId, privado, local, descricao, vinculos.tarefas.map((v) => v.id), vinculos.notas.map((v) => v.id)]);
+  const assinaturaInicial = useRef(assinatura);
+  const sujo = assinatura !== assinaturaInicial.current;
 
   const repeticao = useMemo(() => (evento?.rrule ? repeticaoDaRrule(evento.rrule) : null), [evento?.rrule]);
   const fim = Math.min(DIA_MIN, inicio + duracao);
@@ -214,8 +220,9 @@ export function EditorEvento({ dia, evento, categorias, eventos = [], passoMin =
     return eventos.filter((e) => e.servidorId !== evento?.id && e.inicio === data && e.minutos !== null && e.minutos < fim && e.minutos + e.duracaoMin > inicio);
   }, [eventos, evento?.id, data, diaInteiro, inicio, fim, travaQuando]);
 
-  function fechar() {
-    if (saindo || ocupado) return;
+  async function fechar() {
+    if (saindo || ocupado || perguntando) return;
+    if (sujo && !(await perguntarAntes({ title: edicao ? "Descartar as alterações?" : "Descartar este evento?", description: edicao ? "O que você mudou neste evento ainda não foi salvo." : "O evento ainda não foi criado. O que você preencheu será perdido.", confirmLabel: "Descartar" }))) return;
     setSaindo(true);
     window.setTimeout(onFechar, 160);
   }
@@ -243,7 +250,8 @@ export function EditorEvento({ dia, evento, categorias, eventos = [], passoMin =
   }
 
   useEffect(() => {
-    const tecla = (e: KeyboardEvent) => { if (e.key === "Escape") fechar(); };
+    // preventDefault: sem ele, o mesmo Esc que abre a pergunta de descarte já a cancelaria (o <dialog> nativo fecha no Esc).
+    const tecla = (e: KeyboardEvent) => { if (e.key !== "Escape" || e.defaultPrevented) return; e.preventDefault(); void fechar(); };
     window.addEventListener("keydown", tecla);
     return () => window.removeEventListener("keydown", tecla);
   });
@@ -252,7 +260,7 @@ export function EditorEvento({ dia, evento, categorias, eventos = [], passoMin =
   const podeExcluir = edicao && !!onExcluir && !serieDoGoogle;
 
   return (
-    <div className={`${saindo ? "ecos-backdrop-out" : "ecos-backdrop-in"} fixed inset-0 z-50 flex bg-black/40 lg:absolute lg:z-30 lg:items-center lg:justify-center lg:overflow-y-auto lg:p-6 lg:backdrop-blur-[2px]`} onMouseDown={(e) => { if (e.target === e.currentTarget) fechar(); }}>
+    <div className={`${saindo ? "ecos-backdrop-out" : "ecos-backdrop-in"} fixed inset-0 z-50 flex bg-black/40 lg:absolute lg:z-30 lg:items-center lg:justify-center lg:overflow-y-auto lg:p-6 lg:backdrop-blur-[2px]`} onMouseDown={(e) => { if (e.target === e.currentTarget) void fechar(); }}>
       <form
         onSubmit={(e) => { e.preventDefault(); salvar(); }}
         onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); salvar(); } }}
@@ -270,7 +278,7 @@ export function EditorEvento({ dia, evento, categorias, eventos = [], passoMin =
             </div>
             <p className="mt-1.5 text-xs capitalize text-text-muted">{rotuloData(data)}</p>
           </div>
-          <button type="button" onClick={fechar} aria-label="Fechar" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-text-muted transition-colors hover:bg-surface-2 hover:text-text-primary"><X size={17} /></button>
+          <button type="button" onClick={() => void fechar()} aria-label="Fechar" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-text-muted transition-colors hover:bg-surface-2 hover:text-text-primary"><X size={17} /></button>
         </header>
 
         <div className="min-h-0 flex-1 overflow-y-auto p-5 lg:p-6">
@@ -429,10 +437,11 @@ export function EditorEvento({ dia, evento, categorias, eventos = [], passoMin =
           )}
           {edicao && <BotaoCopiarCaminho variante="rotulo" tipo="evento" espaco={espaco} titulo={titulo} className="!min-h-0 !min-w-0 !rounded-lg !px-3 !py-2 hover:bg-surface-2" />}
           <span className="ml-auto hidden text-[11px] text-text-muted sm:inline">Ctrl+Enter salva · Esc fecha</span>
-          <button type="button" onClick={fechar} className="rounded-lg px-3 py-2 text-sm text-text-secondary transition-colors hover:bg-surface-2">Cancelar</button>
+          <button type="button" onClick={() => void fechar()} className="rounded-lg px-3 py-2 text-sm text-text-secondary transition-colors hover:bg-surface-2">Cancelar</button>
           <button type="submit" disabled={ocupado} className="group flex items-center gap-1.5 rounded-lg border border-border bg-surface-1 px-3 py-2 text-sm font-medium text-text-secondary transition-all hover:bg-surface-2 hover:text-text-primary active:scale-95 disabled:opacity-60">{edicao ? <Save size={16} className="transition-transform duration-500 group-hover:rotate-12 group-active:rotate-[360deg]" /> : <CalendarPlus size={16} className="transition-transform duration-500 ease-out group-hover:rotate-12 group-active:rotate-[360deg] group-active:duration-700" />}{ocupado ? "Salvando..." : emOcorrencia ? "Salvar ocorrência" : edicao ? "Salvar evento" : "Criar evento"}</button>
         </footer>
       </form>
+      {dialogoDescarte}
     </div>
   );
 }

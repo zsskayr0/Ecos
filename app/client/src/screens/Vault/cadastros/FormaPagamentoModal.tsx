@@ -45,7 +45,11 @@ export function FormaPagamentoModal({ forma, aoFechar, aoMudarDados }: {
     setSaindo(true);
     window.setTimeout(aoFechar, 160);
   }
-  useModalFoco(dialogo, fechar);
+  // Esc e clique no fundo não fecham no meio de um salvamento: o resultado (e um eventual erro) ficaria sem ser visto.
+  const ocupadoRef = useRef(ocupado);
+  ocupadoRef.current = ocupado;
+  function fecharSeLivre() { if (!ocupadoRef.current) fechar(); }
+  useModalFoco(dialogo, fecharSeLivre);
 
   const repetido = nomeJaExiste(formas.lista, nome, forma?.codigo);
 
@@ -147,7 +151,7 @@ export function FormaPagamentoModal({ forma, aoFechar, aoMudarDados }: {
 
   return (
     <div className="cofre-cats-modal" data-saindo={saindo || undefined}>
-      <div className="cofre-cats-backdrop" onClick={fechar} />
+      <div className="cofre-cats-backdrop" onClick={fecharSeLivre} />
       <form ref={dialogo} className="cofre-card cofre-cats-dialog cofre-categoria-dialog" role="dialog" aria-modal="true" aria-label={forma ? "Editar forma de pagamento" : "Nova forma de pagamento"} onSubmit={(e) => { e.preventDefault(); void salvar(); }}>
         <header>
           <span className="cofre-cats-icon lg" style={{ background: cor, color: corDoTexto(cor) }}><Previa size={18} /></span>

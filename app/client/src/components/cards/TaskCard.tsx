@@ -1,4 +1,5 @@
 import { avisar } from "@/lib/toast";
+import { mensagemDeErro } from "@/lib/erros";
 import { CLASSE_ITEM_ARQUIVADO, CLASSE_TITULO_ARQUIVADO } from "@/lib/aparencia-arquivada";
 import { ArvorePastas } from "@/components/common/ArvorePastas";
 import { useEffect, useState } from "react";
@@ -55,7 +56,7 @@ export function TaskCard({ tarefa, pastas = [] }: { tarefa: Tarefa; pastas?: Pas
   async function alternarConclusao() {
     const proximo = !concluida;
     setConcluida(proximo);
-    try { await tarefas.atualizarStatus(tarefa.id, proximo ? "concluida" : "pendente"); notificar(); } catch { setConcluida(!proximo); }
+    try { await tarefas.atualizarStatus(tarefa.id, proximo ? "concluida" : "pendente"); notificar(); } catch (e) { setConcluida(!proximo); avisar(mensagemDeErro(e, "Não foi possível atualizar a tarefa."), "erro"); }
   }
   async function alternarSubtarefa(id: string) {
     if (!detalhe) return;

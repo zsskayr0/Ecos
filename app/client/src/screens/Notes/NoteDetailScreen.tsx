@@ -212,6 +212,12 @@ function NoteDetailMobile() {
     return () => {
       window.removeEventListener("pagehide", aoSair);
       window.removeEventListener("beforeunload", antesDeSair);
+      // Voltar (navegação interna) com edição ainda na pausa do envio: manda agora. Sem isto o texto ficava só no rascunho
+      // do aparelho e a lista, a leitura e os outros aparelhos seguiam com o antigo. O rascunho só sai com a confirmação.
+      const a = pendente();
+      if (a && a.nota && a.nota.id === id && !a.conflito && !(quedaSuspeita(a.nota.corpo, a.corpoEdit) && quedaConfirmadaRef.current !== a.nota.corpo)) {
+        void notas.atualizar(id, payload(a)).then(() => { void removerRascunhoNota(id); notificar(); }).catch(() => undefined);
+      }
       if (editouRef.current) void notas.versoes.fechar(id).catch(() => undefined);
       editouRef.current = false;
     };

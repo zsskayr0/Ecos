@@ -435,7 +435,7 @@ function EditorNotaFocus() {
       const criada = await notas.criar({ titulo: `${valor.titulo} (cópia)`, corpo: valor.corpo, tags: tagsFinais(valor), pasta: valor.pasta ?? undefined, espaco: valor.espaco });
       notificar();
       avisar("Nota duplicada.", "sucesso");
-      navigate(`/notas/${criada.id}`);
+      navigate(`/notas/nota/${criada.id}`);
     } catch (e) { setErro(mensagemDeErro(e, "Não foi possível duplicar a nota.")); }
   }
 

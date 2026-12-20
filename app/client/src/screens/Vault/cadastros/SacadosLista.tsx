@@ -57,7 +57,11 @@ export function SacadoModal({ sacado, dados, aoFechar, aoConciliar }: {
   const [saindo, setSaindo] = useState(false);
   const dialogo = useRef<HTMLFormElement>(null);
   function fechar() { setSaindo(true); window.setTimeout(aoFechar, 160); }
-  useModalFoco(dialogo, fechar);
+  // Esc e clique no fundo não fecham no meio de um salvamento: o resultado (e um eventual erro) ficaria sem ser visto.
+  const ocupadoRef = useRef(ocupado);
+  ocupadoRef.current = ocupado;
+  function fecharSeLivre() { if (!ocupadoRef.current) fechar(); }
+  useModalFoco(dialogo, fecharSeLivre);
 
   async function salvar() {
     const limpo = nome.trim();
@@ -95,7 +99,7 @@ export function SacadoModal({ sacado, dados, aoFechar, aoConciliar }: {
 
   return (
     <div className="cofre-cats-modal" data-saindo={saindo || undefined}>
-      <div className="cofre-cats-backdrop" onClick={fechar} />
+      <div className="cofre-cats-backdrop" onClick={fecharSeLivre} />
       <form ref={dialogo} className="cofre-card cofre-cats-dialog" role="dialog" aria-modal="true" aria-label={sacado ? "Renomear sacado" : "Novo sacado"} onSubmit={(e) => { e.preventDefault(); void salvar(); }}>
         <header>
           <span className="cofre-cats-icon lg" aria-hidden><Users size={18} /></span>

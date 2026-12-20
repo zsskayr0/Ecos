@@ -433,7 +433,7 @@ export function CategoriaModal({ categoria, categorias, paiInicial, onClose, onS
 
   useEffect(() => {
     nomeRef.current?.focus();
-    const tecla = (e: KeyboardEvent) => { if (e.key === "Escape") fechar(); };
+    const tecla = (e: KeyboardEvent) => { if (e.key === "Escape") fecharSeLivre(); };
     window.addEventListener("keydown", tecla);
     return () => window.removeEventListener("keydown", tecla);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -454,6 +454,10 @@ export function CategoriaModal({ categoria, categorias, paiInicial, onClose, onS
     if (mae && !tipoCabeNaMae(t, mae)) setPaiId("");
   }
 
+  // Esc e clique no fundo não fecham no meio de um salvamento: o resultado (e um eventual erro) ficaria sem ser visto.
+  const ocupadoRef = useRef(ocupado);
+  ocupadoRef.current = ocupado;
+  function fecharSeLivre() { if (!ocupadoRef.current) fechar(); }
   function fechar() {
     setSaindo(true);
     window.setTimeout(onClose, 160);
@@ -512,7 +516,7 @@ export function CategoriaModal({ categoria, categorias, paiInicial, onClose, onS
 
   return (
     <div className="cofre-cats-modal" data-saindo={saindo || undefined}>
-      <div className="cofre-cats-backdrop" onClick={fechar} />
+      <div className="cofre-cats-backdrop" onClick={fecharSeLivre} />
       <form className="cofre-card cofre-cats-dialog cofre-categoria-dialog" role="dialog" aria-modal="true" aria-label={categoria ? "Editar categoria" : paiId ? "Nova subcategoria" : "Nova categoria"} onSubmit={(e) => { e.preventDefault(); void salvar(); }}>
         <header>
           <span className="cofre-cats-icon lg" style={{ background: cor, color: corDoTexto(cor) }}><Previa size={18} /></span>
