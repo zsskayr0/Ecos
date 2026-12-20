@@ -606,7 +606,7 @@ checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 
 [[package]]
 name = "ecos-app"
-version = "1.11.0-alpha"
+version = "1.11.1-alpha"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -646,7 +646,7 @@ dependencies = [
 
 [[package]]
 name = "ecos-core"
-version = "1.11.0-alpha"
+version = "1.11.1-alpha"
 dependencies = [
  "chrono",
  "regex",
@@ -659,7 +659,7 @@ dependencies = [
 
 [[package]]
 name = "ecos-mcp"
-version = "1.11.0-alpha"
+version = "1.11.1-alpha"
 dependencies = [
  "anyhow",
  "chrono",
@@ -672,7 +672,7 @@ dependencies = [
 
 [[package]]
 name = "ecos-vault-db"
-version = "1.11.0-alpha"
+version = "1.11.1-alpha"
 dependencies = [
  "anyhow",
  "argon2",
