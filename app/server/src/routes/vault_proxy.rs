@@ -42,6 +42,13 @@ fn verificados() -> &'static Mutex<HashSet<(String, String)>> {
     V.get_or_init(|| Mutex::new(HashSet::new()))
 }
 
+/// Registra que `usuario` provou a senha do Cofre de `dono` (`eq_<id>`). Só vale para Cofre de equipe.
+pub fn marcar_verificado(usuario: &str, dono: &str) {
+    if dono.starts_with("eq_") {
+        verificados().lock().expect("mutex").insert((usuario.to_string(), dono.to_string()));
+    }
+}
+
 /// Dono do Cofre para este pedido: a própria pessoa (`pessoal`/ausente) ou a equipe (`eq_<id>`, exige ser membro).
 /// O Cofre trata o dono como um id opaco: cada um tem arquivo, salt e senha próprios.
 pub async fn dono_do_cofre(state: &AppState, usuario_id: &str, espaco: Option<&str>) -> Result<String, AppError> {

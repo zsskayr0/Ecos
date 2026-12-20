@@ -164,6 +164,8 @@ pub struct CriarTransacao {
     /// `efetivada` (padrão) ou `pendente`.
     pub status: Option<String>,
     pub observacoes: Option<String>,
+    /// Cofre onde lançar: `pessoal` ou `equipe:<id>` (de `listar_espacos`). Vazio = o espaço escolhido na aprovação da conexão.
+    pub espaco: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -180,6 +182,31 @@ pub struct BuscarTransacoes {
     pub categoria_id: Option<String>,
     /// Máximo de itens (padrão 50).
     pub limit: Option<i64>,
+    /// Cofre onde buscar: `pessoal` ou `equipe:<id>` (de `listar_espacos`). Vazio = o espaço escolhido na aprovação.
+    pub espaco: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct EspacoOpcional {
+    /// Cofre: `pessoal` ou `equipe:<id>` (de `listar_espacos`). Vazio = o espaço escolhido na aprovação.
+    pub espaco: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct IdNoCofre {
+    pub id: String,
+    /// Cofre: `pessoal` ou `equipe:<id>`. Vazio = o espaço escolhido na aprovação.
+    pub espaco: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct AnexarNoCofre {
+    /// Id da transação.
+    pub id: String,
+    /// Caminho do arquivo no disco desta sessão.
+    pub caminho: String,
+    /// Cofre da transação: `pessoal` ou `equipe:<id>`. Vazio = o espaço escolhido na aprovação.
+    pub espaco: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -202,6 +229,8 @@ pub struct Comprovante {
     pub caminho: String,
     /// `comprovante` (padrão) ou `nota_fiscal`.
     pub tipo: Option<String>,
+    /// Cofre: `pessoal` ou `equipe:<id>`. Vazio = o espaço escolhido na aprovação.
+    pub espaco: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -262,9 +291,11 @@ impl Ecos {
     async fn status_conexao(&self) -> Saida {
         let atual = self.cliente.get("/conexoes/atual", &[]).await;
         let cofre = self.cliente.get("/vault/config", &[]).await.ok();
+        let espaco = self.cliente.espaco_padrao().await;
         saida(atual, |v| {
             let aberto = cofre.as_ref().map(|c| if c["destrancado"] == true { "destrancado" } else { "trancado" }).unwrap_or("indisponível");
-            format!("Conectado como {} até {}. Cofre {aberto}.", v["usuario"].as_str().unwrap_or("?"), v["expira_em"].as_str().unwrap_or("?"))
+            let onde = espaco.as_deref().map(|e| if e == "pessoal" { " pessoal".to_string() } else { format!(" ({e})") }).unwrap_or_default();
+            format!("Conectado como {} até {}. Cofre{onde} {aberto}.", v["usuario"].as_str().unwrap_or("?"), v["expira_em"].as_str().unwrap_or("?"))
         })
     }
 
@@ -274,6 +305,20 @@ impl Ecos {
             Ok(m) | Err(Falha::Aprovar(m)) => Ok(m),
             Err(Falha::Erro(m)) => Err(m),
         }
+    }
+
+    #[tool(description = "Cofre: lista os espaços (Pessoal e as equipes da pessoa) com o valor de `espaco` de cada um. Cada espaço tem o seu Cofre, com senha própria. As ferramentas do Cofre usam o espaço escolhido na aprovação; passe `espaco` para usar outro.")]
+    async fn listar_espacos(&self) -> Saida {
+        let r = self.cliente.get("/equipes", &[]).await;
+        let padrao = self.cliente.espaco_padrao().await;
+        saida(r, |v| {
+            let mut linhas = vec!["pessoal — Pessoal".to_string()];
+            for e in v.as_array().or_else(|| v["items"].as_array()).into_iter().flatten() {
+                linhas.push(format!("equipe:{} — {}", e["id"].as_str().unwrap_or_default(), e["nome"].as_str().unwrap_or("Equipe")));
+            }
+            let padrao = padrao.map(|e| format!("\nPadrão desta conexão: {e}.")).unwrap_or_default();
+            format!("{}{padrao}", linhas.join("\n"))
+        })
     }
 
     #[tool(description = "Cria uma nota no Ecos. Devolve o id e o link.")]
@@ -403,7 +448,7 @@ impl Ecos {
     #[tool(description = "Cofre: lança uma transação. ANTES de chamar, confirme com a pessoa valor, conta e categoria se houver qualquer dúvida. Precisa do Cofre destrancado.")]
     async fn criar_transacao(&self, Parameters(p): Parameters<CriarTransacao>) -> Saida {
         let corpo = corpo_transacao(&p)?;
-        let r = self.cliente.json(Method::POST, "/vault/transacoes", corpo).await;
+        let r = self.cliente.json_em(p.espaco.as_deref(), Method::POST, "/vault/transacoes", corpo).await;
         saida(r, |v| {
             let id = v["id"].as_str().unwrap_or_default();
             format!("Lançado: {} de {} em {} (id {id}). {}", p.descricao, reais(v["valor_centavos"].as_i64().unwrap_or_default()), v["data"].as_str().unwrap_or_default(), self.link("transacao", id))
@@ -414,7 +459,8 @@ impl Ecos {
     async fn buscar_transacoes(&self, Parameters(p): Parameters<BuscarTransacoes>) -> Saida {
         let r = self
             .cliente
-            .get(
+            .get_em(
+                p.espaco.as_deref(),
                 "/vault/transacoes",
                 &[
                     ("q", p.q.unwrap_or_default()),
@@ -431,24 +477,24 @@ impl Ecos {
     }
 
     #[tool(description = "Cofre: lista as contas (ids e nomes) para lançar na conta certa.")]
-    async fn listar_contas(&self) -> Saida {
-        saida(self.cliente.get("/vault/contas", &[]).await, bonito)
+    async fn listar_contas(&self, Parameters(p): Parameters<EspacoOpcional>) -> Saida {
+        saida(self.cliente.get_em(p.espaco.as_deref(), "/vault/contas", &[]).await, bonito)
     }
 
     #[tool(description = "Cofre: lista as categorias (ids, nomes, tipo entrada/saida). Nunca invente uma categoria.")]
-    async fn listar_categorias(&self) -> Saida {
-        saida(self.cliente.get("/vault/categorias", &[]).await, bonito)
+    async fn listar_categorias(&self, Parameters(p): Parameters<EspacoOpcional>) -> Saida {
+        saida(self.cliente.get_em(p.espaco.as_deref(), "/vault/categorias", &[]).await, bonito)
     }
 
     #[tool(description = "Cofre: lista as formas de pagamento (código e nome).")]
-    async fn listar_formas_pagamento(&self) -> Saida {
-        saida(self.cliente.get("/vault/formas-pagamento", &[]).await, bonito)
+    async fn listar_formas_pagamento(&self, Parameters(p): Parameters<EspacoOpcional>) -> Saida {
+        saida(self.cliente.get_em(p.espaco.as_deref(), "/vault/formas-pagamento", &[]).await, bonito)
     }
 
     #[tool(description = "Cofre: envia um comprovante (foto ou PDF do disco desta sessão). Cria um rascunho e o Cofre lê o arquivo (OCR). Depois use `ler_comprovante`.")]
     async fn enviar_comprovante(&self, Parameters(p): Parameters<Comprovante>) -> Saida {
         let tipo = p.tipo.unwrap_or_else(|| "comprovante".to_string());
-        let r = self.cliente.arquivo(&format!("/vault/comprovantes?tipo={tipo}"), &p.caminho).await;
+        let r = self.cliente.arquivo_em(p.espaco.as_deref(), &format!("/vault/comprovantes?tipo={tipo}"), &p.caminho).await;
         saida(r, |v| {
             let mut s = format!("Rascunho de comprovante criado (id {}).", v["id"].as_str().unwrap_or_default());
             if let Some(t) = v["ja_anexado_em"].as_str() {
@@ -460,10 +506,10 @@ impl Ecos {
     }
 
     #[tool(description = "Cofre: mostra o rascunho de um comprovante e o que o OCR leu (valor, data, estabelecimento). Espera a leitura terminar (até ~30 s). Mostre o resultado à pessoa e confirme antes de `confirmar_comprovante`.")]
-    async fn ler_comprovante(&self, Parameters(p): Parameters<Id>) -> Saida {
+    async fn ler_comprovante(&self, Parameters(p): Parameters<IdNoCofre>) -> Saida {
         let mut ultimo = None;
         for _ in 0..15 {
-            match self.cliente.get(&format!("/vault/comprovantes/rascunhos/{}", p.id), &[]).await {
+            match self.cliente.get_em(p.espaco.as_deref(), &format!("/vault/comprovantes/rascunhos/{}", p.id), &[]).await {
                 Ok(v) => {
                     let pronto = !matches!(v["ocr_status"].as_str(), Some("processando" | "pendente"));
                     ultimo = Some(v);
@@ -481,7 +527,7 @@ impl Ecos {
     #[tool(description = "Cofre: transforma o rascunho de comprovante numa transação nova, com o arquivo já anexado. Use só depois de a pessoa confirmar valor, data, conta e categoria.")]
     async fn confirmar_comprovante(&self, Parameters(p): Parameters<ConfirmarComprovante>) -> Saida {
         let corpo = corpo_transacao(&p.transacao)?;
-        let r = self.cliente.json(Method::POST, &format!("/vault/comprovantes/rascunhos/{}/confirmar", p.id), corpo).await;
+        let r = self.cliente.json_em(p.transacao.espaco.as_deref(), Method::POST, &format!("/vault/comprovantes/rascunhos/{}/confirmar", p.id), corpo).await;
         saida(r, |v| {
             let id = v["id"].as_str().or_else(|| v["transacao"]["id"].as_str()).unwrap_or_default();
             format!("Comprovante lançado: {} de {} (id {id}). {}", p.transacao.descricao, p.transacao.valor, self.link("transacao", id))
@@ -489,8 +535,8 @@ impl Ecos {
     }
 
     #[tool(description = "Cofre: anexa um arquivo (comprovante, nota fiscal) a uma transação que já existe.")]
-    async fn anexar_em_transacao(&self, Parameters(p): Parameters<Anexar>) -> Saida {
-        let r = self.cliente.arquivo(&format!("/vault/transacoes/{}/anexos", p.id), &p.caminho).await;
+    async fn anexar_em_transacao(&self, Parameters(p): Parameters<AnexarNoCofre>) -> Saida {
+        let r = self.cliente.arquivo_em(p.espaco.as_deref(), &format!("/vault/transacoes/{}/anexos", p.id), &p.caminho).await;
         saida(r, |_| format!("Arquivo anexado à transação. {}", self.link("transacao", &p.id)))
     }
 }
@@ -505,6 +551,8 @@ impl ServerHandler for Ecos {
              código: mostre-o à pessoa exatamente como veio, chame `aguardar_conexao` e, aprovado, repita o pedido. \
              Sempre devolva os links do que foi criado. Antes de lançar uma transação, confirme valor, conta e categoria \
              quando houver dúvida, e nunca invente categoria ou conta: use `listar_contas` e `listar_categorias`. \
+             Cada espaço (Pessoal e cada equipe) tem o seu Cofre, com senha própria: as ferramentas do Cofre usam o espaço escolhido \
+             na aprovação; use `listar_espacos` e o parâmetro `espaco` para ir a outro. \
              Não há como excluir nada por aqui; se a pessoa pedir, diga que é pelo app.",
         )
     }

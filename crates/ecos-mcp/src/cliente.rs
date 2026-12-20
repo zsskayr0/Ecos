@@ -45,6 +45,8 @@ struct Pedido {
 struct Estado {
     token: Option<(String, DateTime<Utc>)>,
     pedido: Option<Pedido>,
+    /// Espaço do Cofre escolhido na aprovação (`pessoal` ou `equipe:<id>`): é o padrão das ferramentas do Cofre.
+    espaco: Option<String>,
 }
 
 /// Por que uma chamada não trouxe dado: falta aprovar a conexão (mensagem para mostrar à pessoa) ou deu erro.
@@ -98,7 +100,7 @@ fn mime_por_extensao(caminho: &Path) -> &'static str {
 fn mensagem_de_erro(status: reqwest::StatusCode, corpo: &Value) -> String {
     let codigo = corpo["error"].as_str().unwrap_or_default();
     if codigo == "VAULT_LOCKED" {
-        return "O Cofre está trancado. Peça para a pessoa destrancar no app do Ecos (ou, na próxima aprovação de conexão, marcar \"Destrancar o Cofre também\").".to_string();
+        return "O Cofre deste espaço está trancado. Peça para a pessoa destrancar no app do Ecos (cada equipe tem a sua senha) ou, na próxima aprovação de conexão, escolher o espaço certo e marcar \"Destrancar o Cofre também\".".to_string();
     }
     let msg = corpo["message"].as_str().unwrap_or("Erro no Ecos.");
     let campos: Vec<String> = corpo["campos"].as_array().map(|a| a.iter().filter_map(|c| Some(format!("{}: {}", c["campo"].as_str()?, c["motivo"].as_str()?))).collect()).unwrap_or_default();
@@ -156,6 +158,7 @@ impl Cliente {
             "aprovado" => {
                 let expira = v["expira_em"].as_str().and_then(|s| DateTime::parse_from_rfc3339(s).ok()).map(|d| d.with_timezone(&Utc)).unwrap_or_else(Utc::now);
                 estado.token = Some((v["token"].as_str().unwrap_or_default().to_string(), expira));
+                estado.espaco = v["espaco_cofre"].as_str().map(str::to_string).filter(|e| !e.is_empty());
                 estado.pedido = None;
                 Ok(true)
             }
@@ -220,10 +223,31 @@ impl Cliente {
         }
     }
 
-    async fn enviar(&self, metodo: Method, caminho: &str, montar: impl Fn(reqwest::RequestBuilder) -> reqwest::RequestBuilder) -> Result<Value, Falha> {
+    /// Espaço do Cofre que vale para esta chamada: o pedido (`pessoal`, `equipe:<id>` ou só o id da equipe) ou o da aprovação.
+    async fn espaco_efetivo(&self, pedido: Option<&str>) -> Option<String> {
+        match pedido.map(str::trim).filter(|e| !e.is_empty()) {
+            Some("pessoal") => Some("pessoal".to_string()),
+            Some(e) if e.starts_with("equipe:") => Some(e.to_string()),
+            Some(e) => Some(format!("equipe:{e}")),
+            None => self.estado.lock().await.espaco.clone(),
+        }
+    }
+
+    /// Espaço do Cofre escolhido na aprovação, se já houver conexão.
+    pub async fn espaco_padrao(&self) -> Option<String> {
+        self.estado.lock().await.espaco.clone()
+    }
+
+    async fn enviar(&self, espaco: Option<&str>, metodo: Method, caminho: &str, montar: impl Fn(reqwest::RequestBuilder) -> reqwest::RequestBuilder) -> Result<Value, Falha> {
         for tentativa in 0..2 {
             let token = self.token().await?;
-            let r = montar(self.http.request(metodo.clone(), self.url(caminho)).bearer_auth(&token)).send().await?;
+            let mut req = self.http.request(metodo.clone(), self.url(caminho)).bearer_auth(&token);
+            if caminho.starts_with("/vault/") {
+                if let Some(e) = self.espaco_efetivo(espaco).await {
+                    req = req.header("x-ecos-espaco", e);
+                }
+            }
+            let r = montar(req).send().await?;
             let status = r.status();
             let v: Value = r.json().await.unwrap_or(Value::Null);
             if status == reqwest::StatusCode::UNAUTHORIZED && v["error"] != "VAULT_LOCKED" && v["error"] != "INVALID_CREDENTIALS" && tentativa == 0 {
@@ -240,16 +264,29 @@ impl Cliente {
     }
 
     pub async fn get(&self, caminho: &str, consulta: &[(&str, String)]) -> Result<Value, Falha> {
+        self.get_em(None, caminho, consulta).await
+    }
+
+    /// Como `get`, mas no Cofre do espaço pedido (só vale para caminhos `/vault/…`).
+    pub async fn get_em(&self, espaco: Option<&str>, caminho: &str, consulta: &[(&str, String)]) -> Result<Value, Falha> {
         let consulta: Vec<(String, String)> = consulta.iter().filter(|(_, v)| !v.is_empty()).map(|(k, v)| (k.to_string(), v.clone())).collect();
-        self.enviar(Method::GET, caminho, |r| r.query(&consulta)).await
+        self.enviar(espaco, Method::GET, caminho, |r| r.query(&consulta)).await
     }
 
     pub async fn json(&self, metodo: Method, caminho: &str, corpo: Value) -> Result<Value, Falha> {
-        self.enviar(metodo, caminho, |r| r.json(&corpo)).await
+        self.json_em(None, metodo, caminho, corpo).await
+    }
+
+    pub async fn json_em(&self, espaco: Option<&str>, metodo: Method, caminho: &str, corpo: Value) -> Result<Value, Falha> {
+        self.enviar(espaco, metodo, caminho, |r| r.json(&corpo)).await
     }
 
     /// Envia um arquivo do disco desta sessão (campo multipart `arquivo`).
     pub async fn arquivo(&self, caminho_api: &str, arquivo: &str) -> Result<Value, Falha> {
+        self.arquivo_em(None, caminho_api, arquivo).await
+    }
+
+    pub async fn arquivo_em(&self, espaco: Option<&str>, caminho_api: &str, arquivo: &str) -> Result<Value, Falha> {
         let p = Path::new(arquivo);
         let meta = std::fs::metadata(p).map_err(|_| Falha::Erro(format!("Não achei o arquivo {arquivo} nesta sessão.")))?;
         if !meta.is_file() {
@@ -261,7 +298,7 @@ impl Cliente {
         let bytes = std::fs::read(p).map_err(|e| Falha::Erro(format!("Não consegui ler {arquivo}: {e}")))?;
         let nome = p.file_name().and_then(|n| n.to_str()).unwrap_or("arquivo").to_string();
         let mime = mime_por_extensao(p);
-        self.enviar(Method::POST, caminho_api, move |r| {
+        self.enviar(espaco, Method::POST, caminho_api, move |r| {
             let parte = reqwest::multipart::Part::bytes(bytes.clone()).file_name(nome.clone()).mime_str(mime).expect("mime fixo e válido");
             r.multipart(reqwest::multipart::Form::new().part("arquivo", parte))
         })

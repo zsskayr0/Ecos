@@ -110,7 +110,7 @@ export class ApiError extends Error {
   ) {
     const detalhes = campos?.length ? mensagemDeCampos(campos) : "";
     const limite = status === 429 || code === "RATE_LIMITED" ? mensagemLimiteDeTentativas(retryAfterSegundos) : "";
-    super(detalhes || limite || (!message || /^Erro \d+$/.test(message) || status === 401 || (status >= 500 && /^Erro interno/i.test(message)) ? mensagemHttp(status) : message));
+    super(detalhes || limite || (!message || /^Erro \d+$/.test(message) || (status === 401 && code !== "INVALID_CREDENTIALS") || (status >= 500 && /^Erro interno/i.test(message)) ? mensagemHttp(status) : message));
   }
 }
 
@@ -635,8 +635,8 @@ export interface ConexaoAtiva { id: string; origem: "pc" | "nuvem" | "outro"; no
 /** Acesso do Claude (MCP) aprovado por aparelho: pedidos com código de 2 minutos e conexões de até 24h. */
 export const conexoesClaude = {
   pendentes: () => get<{ items: PedidoConexao[]; validades_horas: number[] }>("/conexoes/pendentes"),
-  aprovar: (id: string, dados: { codigo: string; validade_horas: number; senha_cofre?: string }) =>
-    post<{ ok: true; conexao_id: string; expira_em: string; cofre: "destrancado" | null }>(`/conexoes/pedido/${encodeURIComponent(id)}/aprovar`, dados),
+  aprovar: (id: string, dados: { codigo: string; validade_horas: number; senha_cofre?: string; espaco_cofre?: string }) =>
+    post<{ ok: true; conexao_id: string; expira_em: string; cofre: "destrancado" | null; espaco_cofre: string }>(`/conexoes/pedido/${encodeURIComponent(id)}/aprovar`, dados),
   negar: (id: string) => post<{ ok: true }>(`/conexoes/pedido/${encodeURIComponent(id)}/negar`, {}),
   ativas: () => get<{ items: ConexaoAtiva[] }>("/conexoes"),
   revogar: (id: string) => del<{ ok: true }>(`/conexoes/${encodeURIComponent(id)}`),

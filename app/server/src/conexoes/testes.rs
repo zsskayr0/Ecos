@@ -4,14 +4,17 @@ use axum::{body::{to_bytes, Body}, http::{Request, StatusCode}, routing::any, Ro
 use std::sync::Arc;
 use tower::Service;
 
-/// Cofre de mentira: `desbloquear` aceita só a senha "certa"; o resto responde 200.
+/// Cofre de mentira: `desbloquear` aceita só a senha "certa" (a do Cofre pessoal) ou "da-equipe" (a do Cofre de
+/// uma equipe, dono `eq_…`); o resto responde 200.
 async fn cofre_falso(req: axum::extract::Request) -> axum::response::Response {
     use axum::response::IntoResponse;
     let caminho = req.uri().path().to_string();
+    let dono = req.headers().get(crate::routes::vault_proxy::CABECALHO_USUARIO).and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
     let corpo = to_bytes(req.into_body(), 1 << 20).await.unwrap_or_default();
     if caminho == "/vault/desbloquear" {
         let json: serde_json::Value = serde_json::from_slice(&corpo).unwrap_or_default();
-        if json["senha"] != "certa" {
+        let certa = if dono.starts_with("eq_") { "da-equipe" } else { "certa" };
+        if json["senha"] != certa {
             return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({ "error": "INVALID_CREDENTIALS", "message": "Senha do Cofre incorreta." }))).into_response();
         }
     }
@@ -273,6 +276,50 @@ async fn aprovar_pode_destrancar_o_cofre_e_senha_errada_nao_aprova() {
     assert_eq!(st, StatusCode::OK, "{v}");
     assert_eq!(v["cofre"], "destrancado");
     assert_eq!(a.consultar(&p).await["estado"], "aprovado");
+}
+
+#[tokio::test]
+async fn senha_do_cofre_vale_para_o_espaco_escolhido_e_vai_para_o_mcp() {
+    let a = montar().await;
+    let equipe = format!("EQ{}", ecos_core::new_id());
+    {
+        let (e, u) = (equipe.clone(), a.uid.clone());
+        a.state.db.with(move |c| {
+            c.execute("INSERT INTO equipe (id, nome) VALUES (?1, 'CRBS')", [&e])?;
+            c.execute("INSERT INTO membro_equipe (equipe_id, usuario_id, cargo) VALUES (?1, ?2, 'dono')", [&e, &u])
+        }).await.unwrap();
+    }
+    let espaco = format!("equipe:{equipe}");
+
+    // A senha do Cofre pessoal não abre o Cofre da equipe: o desbloqueio vai para o dono certo.
+    let p = a.pedir().await;
+    let codigo = p["codigo"].as_str().unwrap();
+    let (st, v) = a.aprovar(&p, codigo, serde_json::json!({ "senha_cofre": "certa", "espaco_cofre": espaco })).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED, "{v}");
+    assert_eq!(a.consultar(&p).await["estado"], "pendente");
+
+    let (st, v) = a.aprovar(&p, codigo, serde_json::json!({ "senha_cofre": "da-equipe", "espaco_cofre": espaco })).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(v["cofre"], "destrancado");
+    assert_eq!(v["espaco_cofre"], espaco.as_str());
+    let entregue = a.consultar(&p).await;
+    assert_eq!(entregue["espaco_cofre"], espaco.as_str(), "o MCP fica sabendo qual Cofre é o padrão");
+    let token = entregue["token"].as_str().unwrap().to_string();
+
+    // Com o token, o Cofre da equipe passa pelo proxy (a pessoa provou a senha) e a lista de equipes é visível.
+    let req = Request::builder().method("GET").uri("/api/v1/vault/contas").header("authorization", format!("Bearer {token}")).header("x-ecos-espaco", &espaco).body(Body::empty()).unwrap();
+    assert_eq!(a.app.clone().call(req).await.unwrap().status(), StatusCode::OK);
+    assert_eq!(a.chamar("GET", "/equipes", Some(&token), None).await.0, StatusCode::OK);
+
+    // Equipe de que a pessoa não é membro: 403, sem tentar a senha.
+    let p = a.pedir().await;
+    let (st, _) = a.aprovar(&p, p["codigo"].as_str().unwrap(), serde_json::json!({ "senha_cofre": "da-equipe", "espaco_cofre": "equipe:OUTRA" })).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    // Sem senha, o espaço escolhido ainda vira o padrão da conexão.
+    let p = a.pedir().await;
+    let (st, _) = a.aprovar(&p, p["codigo"].as_str().unwrap(), serde_json::json!({ "espaco_cofre": espaco })).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(a.consultar(&p).await["espaco_cofre"], espaco.as_str());
 }
 
 #[test]

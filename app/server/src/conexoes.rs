@@ -70,6 +70,8 @@ struct Pedido {
     tentativas: u32,
     /// Token pronto para entregar (sai da memória na primeira leitura).
     entrega: Option<(String, DateTime<Utc>, i64)>,
+    /// Espaço do Cofre que a conexão usa por padrão (`pessoal` ou `equipe:<id>`), escolhido na aprovação.
+    espaco_cofre: Option<String>,
 }
 
 #[derive(Default)]
@@ -160,6 +162,8 @@ const PERMITIDAS: &[(&str, &str)] = &[
     ("POST", "/inbox"),
     // A própria conexão (o MCP pergunta até quando vale).
     ("GET", "/conexoes/atual"),
+    // As equipes da pessoa (cada uma tem o seu Cofre), para escolher o espaço das ferramentas do Cofre.
+    ("GET", "/equipes"),
     // Cofre: consultar, lançar, comprovantes. Nada de excluir, exportar, backup, fechamento, importar ou config.
     ("GET", "/vault/config"),
     ("GET", "/vault/preferencias"),
@@ -287,6 +291,7 @@ pub async fn pedir(State(state): State<AppState>, conexao: Option<ConnectInfo<So
                 estado: Estado::Pendente,
                 tentativas: 0,
                 entrega: None,
+                espaco_cofre: None,
             },
         );
         (id, segredo, codigo, expira)
@@ -331,7 +336,7 @@ pub async fn consultar(Path(id): Path<String>, Json(payload): Json<ConsultaPaylo
         Estado::Pendente if pedido.expira <= agora => serde_json::json!({ "estado": "vencido" }),
         Estado::Pendente => serde_json::json!({ "estado": "pendente", "expira_em": pedido.expira.to_rfc3339() }),
         Estado::Aprovado => match pedido.entrega.take() {
-            Some((token, expira, horas)) => serde_json::json!({ "estado": "aprovado", "token": token, "expira_em": expira.to_rfc3339(), "validade_horas": horas }),
+            Some((token, expira, horas)) => serde_json::json!({ "estado": "aprovado", "token": token, "expira_em": expira.to_rfc3339(), "validade_horas": horas, "espaco_cofre": pedido.espaco_cofre }),
             None => serde_json::json!({ "estado": "entregue" }),
         },
     };
@@ -386,6 +391,10 @@ pub struct AprovarPayload {
     /// Senha do Cofre, digitada no aparelho que aprova: destranca o Cofre junto. Nunca vai para o MCP.
     #[serde(default)]
     pub senha_cofre: Option<String>,
+    /// Espaço do Cofre desta conexão: `pessoal` (padrão) ou `equipe:<id>`. A senha vale para o Cofre desse espaço
+    /// (cada equipe tem a sua) e as ferramentas do Cofre usam esse espaço quando não pedem outro.
+    #[serde(default)]
+    pub espaco_cofre: Option<String>,
 }
 
 fn validade_padrao() -> i64 {
@@ -427,12 +436,16 @@ pub async fn aprovar(
         (pedido.origem.clone(), pedido.nome.clone())
     };
 
+    // Qual Cofre: o pessoal ou o de uma equipe (só de quem é membro). O dono é um id opaco para o Cofre.
+    let espaco = payload.espaco_cofre.as_deref().map(str::trim).filter(|e| !e.is_empty()).unwrap_or("pessoal").to_string();
+    let dono = crate::routes::vault_proxy::dono_do_cofre(&state, &usuario.0, Some(&espaco)).await?;
+
     let mut cofre = serde_json::Value::Null;
     if let Some(senha) = payload.senha_cofre.filter(|s| !s.is_empty()) {
         if !state.config.vault_enabled {
             return Err(AppError::new(ErrorCode::VaultDisabled));
         }
-        let resposta = crate::routes::vault_proxy::requisicao_interna(&state, reqwest::Method::POST, "/vault/desbloquear", &usuario.0)
+        let resposta = crate::routes::vault_proxy::requisicao_interna(&state, reqwest::Method::POST, "/vault/desbloquear", &dono)
             .await
             .header(crate::routes::vault_proxy::CABECALHO_AUTOR, usuario.0.as_str())
             .json(&serde_json::json!({ "senha": senha }))
@@ -446,6 +459,8 @@ pub async fn aprovar(
             let codigo = if status == reqwest::StatusCode::UNAUTHORIZED { ErrorCode::InvalidCredentials } else { ErrorCode::ValidationError };
             return Err(AppError::new(codigo).with_message(format!("{msg} A conexão não foi aprovada.")));
         }
+        // No Cofre de uma equipe, quem provou a senha é a pessoa: sem isso o proxy trataria o Cofre como trancado.
+        crate::routes::vault_proxy::marcar_verificado(&usuario.0, &dono);
         cofre = serde_json::json!("destrancado");
     }
 
@@ -470,6 +485,7 @@ pub async fn aprovar(
             Some(p) if p.estado == Estado::Pendente => {
                 p.estado = Estado::Aprovado;
                 p.entrega = Some((token, expira, payload.validade_horas));
+                p.espaco_cofre = Some(espaco.clone());
                 true
             }
             _ => false,
@@ -486,7 +502,7 @@ pub async fn aprovar(
     let uid = usuario.0.clone();
     let _ = state.db.with(move |c| c.execute("UPDATE notificacao SET lida = 1 WHERE usuario_id = ?1 AND chave = ?2", [&uid, &chave])).await;
 
-    Ok(Json(serde_json::json!({ "ok": true, "conexao_id": conexao_id, "expira_em": expira.to_rfc3339(), "cofre": cofre })))
+    Ok(Json(serde_json::json!({ "ok": true, "conexao_id": conexao_id, "expira_em": expira.to_rfc3339(), "cofre": cofre, "espaco_cofre": espaco })))
 }
 
 /// `POST /conexoes/pedido/:id/negar`.

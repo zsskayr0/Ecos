@@ -70,3 +70,10 @@ describe("errosDaTrocaDeSenha", () => {
     expect(errosDaTrocaDeSenha(new Error("boom"), "Falhou.")).toEqual({ geral: "Falhou." });
   });
 });
+
+describe("401 do servidor", () => {
+  it("senha ou código errados mantêm a mensagem do servidor; 401 comum continua sendo sessão expirada", () => {
+    expect(new ApiError("INVALID_CREDENTIALS", "Senha do Cofre incorreta. A conexão não foi aprovada.", 401).message).toBe("Senha do Cofre incorreta. A conexão não foi aprovada.");
+    expect(new ApiError("UNAUTHORIZED", "Token inválido", 401).message).toMatch(/sessão expirou/);
+  });
+});

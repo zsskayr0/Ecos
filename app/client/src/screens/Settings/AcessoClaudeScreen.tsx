@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Bot, Check, Cloud, Laptop, Lock, ShieldCheck, X } from "lucide-react";
-import { ApiError, conexoesClaude, type ConexaoAtiva, type PedidoConexao } from "@/lib/api";
+import { ApiError, conexoesClaude, equipes, espacoAtualDoCofre, type ConexaoAtiva, type PedidoConexao } from "@/lib/api";
 import { avisar } from "@/lib/toast";
 import { Toggle } from "@/components/common/Toggle";
 import { Cabecalho, Secao, Seletor } from "./campos-config";
@@ -33,10 +33,14 @@ function useAgora() {
 }
 
 /** Um pedido: a pessoa digita o código que o Claude mostrou no chat. O aparelho não recebe o código. */
-function CartaoPedido({ pedido, agora, aoResolver }: { pedido: PedidoConexao; agora: number; aoResolver: () => void }) {
+function CartaoPedido({ pedido, agora, aoResolver, espacos }: { pedido: PedidoConexao; agora: number; aoResolver: () => void; espacos: readonly { valor: string; rotulo: string }[] }) {
   const [codigo, setCodigo] = useState("");
   const [validade, setValidade] = useState<string>("24");
   const [cofre, setCofre] = useState(false);
+  // Cada espaço (Pessoal e cada equipe) tem o seu Cofre, com senha própria. Começa no espaço que está aberto no Cofre.
+  const [espacoEscolhido, setEspacoEscolhido] = useState<string | null>(null);
+  const espaco = espacoEscolhido ?? (espacos.some((e) => e.valor === espacoAtualDoCofre()) ? espacoAtualDoCofre() : "pessoal");
+  const nomeDoEspaco = espacos.find((e) => e.valor === espaco)?.rotulo ?? "Pessoal";
   const [senha, setSenha] = useState("");
   const [erro, setErro] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -47,7 +51,7 @@ function CartaoPedido({ pedido, agora, aoResolver }: { pedido: PedidoConexao; ag
     ev.preventDefault();
     setOcupado(true); setErro(null);
     try {
-      const r = await conexoesClaude.aprovar(pedido.id, { codigo, validade_horas: Number(validade), senha_cofre: cofre && senha ? senha : undefined });
+      const r = await conexoesClaude.aprovar(pedido.id, { codigo, validade_horas: Number(validade), senha_cofre: cofre && senha ? senha : undefined, espaco_cofre: espaco });
       avisar(r.cofre === "destrancado" ? "Conexão aprovada e Cofre destrancado." : "Conexão aprovada. O Claude já pode continuar.", "sucesso");
       aoResolver();
     } catch (e) {
@@ -80,11 +84,17 @@ function CartaoPedido({ pedido, agora, aoResolver }: { pedido: PedidoConexao; ag
         <span className="text-text-muted">Vale por</span>
         <Seletor<string> label="Validade da conexão" valor={validade} opcoes={VALIDADES} onChange={setValidade} />
       </div>
+      {espacos.length > 1 && (
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <span className="text-text-muted">Cofre do Claude</span>
+          <Seletor<string> label="Cofre do Claude" valor={espaco} opcoes={espacos} onChange={setEspacoEscolhido} />
+        </div>
+      )}
       <label className="flex items-center justify-between gap-3 text-sm text-text-primary">
         <span className="flex items-center gap-2"><Lock size={15} className="text-steel-300" aria-hidden="true" />Destrancar o Cofre também</span>
         <Toggle checked={cofre} onChange={setCofre} label="Destrancar o Cofre também" />
       </label>
-      {cofre && <input type="password" autoComplete="off" aria-label="Senha do Cofre" placeholder="Senha do Cofre (fica neste aparelho)" value={senha} onChange={(e) => setSenha(e.target.value)} className={CAMPO} />}
+      {cofre && <input type="password" autoComplete="off" aria-label="Senha do Cofre" placeholder={espacos.length > 1 ? `Senha do Cofre de ${nomeDoEspaco}` : "Senha do Cofre"} value={senha} onChange={(e) => setSenha(e.target.value)} className={CAMPO} />}
       {erro && <p role="alert" className="text-sm text-error">{erro}</p>}
       <div className="flex flex-wrap gap-2">
         <button type="submit" disabled={ocupado || !completo || restam === 0 || (cofre && !senha)} className={BOTAO}><Check size={15} />{ocupado ? "Aprovando…" : "Aprovar"}</button>
@@ -99,6 +109,13 @@ export function AcessoClaudeScreen() {
   const agora = useAgora();
   const [pedidos, setPedidos] = useState<PedidoConexao[] | null>(null);
   const [ativas, setAtivas] = useState<ConexaoAtiva[] | null>(null);
+  const [espacos, setEspacos] = useState<{ valor: string; rotulo: string }[]>([{ valor: "pessoal", rotulo: "Pessoal" }]);
+
+  useEffect(() => {
+    let vivo = true;
+    equipes.listarMinhas().then((lista) => { if (vivo) setEspacos([{ valor: "pessoal", rotulo: "Pessoal" }, ...lista.map((e) => ({ valor: `equipe:${e.id}`, rotulo: e.nome }))]); }).catch(() => {});
+    return () => { vivo = false; };
+  }, []);
 
   const carregar = useCallback(async () => {
     const [p, a] = await Promise.allSettled([conexoesClaude.pendentes(), conexoesClaude.ativas()]);
@@ -129,7 +146,7 @@ export function AcessoClaudeScreen() {
       <Secao titulo="Pedidos esperando aprovação">
         {pedidos === null ? <p className="px-4 py-4 text-sm text-text-muted" role="status">Carregando…</p>
           : vivos.length === 0 ? <p className="px-4 py-4 text-sm text-text-muted">Nenhum pedido agora. Peça algo ao Claude e o pedido aparece aqui (e chega uma notificação).</p>
-          : vivos.map((p) => <CartaoPedido key={p.id} pedido={p} agora={agora} aoResolver={() => void carregar()} />)}
+          : vivos.map((p) => <CartaoPedido key={p.id} pedido={p} agora={agora} aoResolver={() => void carregar()} espacos={espacos} />)}
       </Secao>
 
       <Secao titulo="Conexões ativas">
